@@ -1,6 +1,6 @@
 {% extends 'members/section_base.html' %}
 {% block title %}Transactions · Sable{% endblock %}
-{% block section_actions %}<a class="button button-gold" href="{% url 'finance:dashboard' %}?dialog=transaction-dialog">+ Add transaction</a>{% endblock %}
+{% block section_actions %}<a class="button button-outline" href="{% url 'finance:statement-import' %}">Import statement</a><a class="button button-gold" href="{% url 'finance:dashboard' %}?dialog=transaction-dialog">+ Add transaction</a>{% endblock %}
 {% block section_content %}
 <section class="panel transaction-filters" aria-label="Filter transaction history">
     <form method="get" class="filter-form">

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sable-static-investments-v1';
+const CACHE_NAME = 'sable-static-financial-insights-v2';
 const CACHE_PREFIX = 'sable-static-';
 
 self.addEventListener('install', () => {

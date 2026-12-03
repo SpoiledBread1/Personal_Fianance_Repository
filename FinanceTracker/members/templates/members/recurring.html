@@ -1,0 +1,38 @@
+{% extends 'members/section_base.html' %}
+{% block title %}Recurring · Sable{% endblock %}
+{% block section_content %}
+<section class="panel recurring-form-panel">
+    <p class="eyebrow gold">Plan ahead</p>
+    <h2>Add a recurring reminder</h2>
+    <p>These are reminders only. Sable never sends payments or automatically creates transactions.</p>
+    <form method="post" class="entry-form">
+        {% csrf_token %}
+        <div class="entry-fields">
+            {% for field in form %}
+            <div class="entry-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="field-errors" role="alert">{{ field.errors }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        <button class="button button-gold" type="submit">Save reminder</button>
+    </form>
+</section>
+<section class="panel recurring-list-panel">
+    <div class="panel-heading"><div><h2>Scheduled transactions</h2><p class="small-label">Record each occurrence when you’re ready</p></div></div>
+    <div class="recurring-list">
+        {% for entry in entries %}
+        <article class="recurring-row">
+            <div><strong>{{ entry.description }}</strong><span>{{ entry.account.account_name }} · {{ entry.category|default:'Uncategorized' }} · {{ entry.get_frequency_display }}</span></div>
+            <strong>{{ entry.account.currency }} {{ entry.amount|floatformat:2 }}</strong>
+            <span class="recurring-due{% if entry.next_date <= today %} over-budget{% endif %}">{% if entry.next_date <= today %}Due{% else %}Next{% endif %} {{ entry.next_date|date:'M j, Y' }}</span>
+            <div class="recurring-actions">
+                {% if entry.next_date <= today %}<form method="post" action="{% url 'finance:recurring-record' entry.pk %}">{% csrf_token %}<button class="text-button" type="submit">Record now</button></form>{% else %}<span class="small-label">Not due yet</span>{% endif %}
+                <form method="post" action="{% url 'finance:recurring-delete' entry.pk %}">{% csrf_token %}<button class="text-button" type="submit">Remove</button></form>
+            </div>
+        </article>
+        {% empty %}<p class="empty-state">No recurring reminders yet. Add a regular bill, subscription, or income item above.</p>{% endfor %}
+    </div>
+</section>
+{% endblock %}

@@ -17,12 +17,18 @@ from .dashboard_views import (
 )
 from .market_data_views import market_data, instrument_search
 from .investment_views import holding_form, holding_delete, watchlist_add, watchlist_delete
+from .statement_views import statement_import
+from .recurring_views import recurring, recurring_delete, recurring_record
 from .views import signup
 
 app_name = "finance"
 urlpatterns = [
     path("", dashboard, name="dashboard"),
     path("transactions/", transactions, name="transactions"),
+    path("transactions/import/", statement_import, name="statement-import"),
+    path("recurring/", recurring, name="recurring"),
+    path("recurring/<int:pk>/record/", recurring_record, name="recurring-record"),
+    path("recurring/<int:pk>/remove/", recurring_delete, name="recurring-delete"),
     path("budgets/", budgets, name="budgets"),
     path("balances/", balances, name="balances"),
     path("investments/", investments, name="investments"),

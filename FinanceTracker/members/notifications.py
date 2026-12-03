@@ -30,6 +30,7 @@ def update_budget_email_alerts(user, changed_groups, *, allow_send=True):
             spent = Transaction.objects.filter(
                 account__user=user,
                 category_id=category_id,
+                account__currency=budget.currency,
                 transaction_type=Transaction.TransactionType.DEBIT,
                 transaction_date__range=(budget.period_start, budget.period_end),
             ).aggregate(total=Sum("amount"))["total"] or 0
@@ -44,13 +45,13 @@ def update_budget_email_alerts(user, changed_groups, *, allow_send=True):
             if not profile.email_budget_alerts or not user.email:
                 continue
 
-            subject = f"Sable budget alert: {budget.category.category_name}"
+            subject = f"Sable budget alert: {budget.currency} {budget.category.category_name}"
             body = (
                 f"Hello {user.first_name or 'there'},\n\n"
                 f"Your {budget.category.category_name} budget has reached or exceeded its limit.\n"
                 f"Period: {budget.period_start:%b %d, %Y}–{budget.period_end:%b %d, %Y}\n"
-                f"Budget limit: {budget.amount:,.2f}\n"
-                f"Current spending: {spent:,.2f}\n\n"
+                f"Budget limit: {budget.currency} {budget.amount:,.2f}\n"
+                f"Current spending: {budget.currency} {spent:,.2f}\n\n"
                 "Review your budget and transactions in Sable."
             )
             try:

@@ -47,10 +47,20 @@ class HoldingForm(InstrumentForm):
         widget=forms.NumberInput(attrs={"step": "0.000001", "min": "0.000001", "placeholder": "10.5"}),
         help_text="Fractional shares are supported. Enter your current total, not an additional purchase.",
     )
+    cost_basis = forms.DecimalField(
+        label="Total amount invested (USD)",
+        max_digits=14,
+        decimal_places=2,
+        min_value=Decimal("0"),
+        required=False,
+        initial=Decimal("0"),
+        widget=forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+        help_text="Optional. Enter the total cost of your current shares to track unrealized performance.",
+    )
 
     class Meta:
         model = Holding
-        fields = ["symbol", "shares"]
+        fields = ["symbol", "shares", "cost_basis"]
 
 
 class WatchlistForm(InstrumentForm):

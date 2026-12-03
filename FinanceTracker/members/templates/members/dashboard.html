@@ -21,20 +21,22 @@
                 <div class="cash-chart"><div class="accounts-heading"><figcaption>Your accounts <span>{{ accounts|length }} total</span></figcaption><button class="text-button" type="button" data-open-dialog="account-dialog">+ Add account</button></div>{% for account in accounts %}<div class="cash-account-row"><span class="cash-account-marker" aria-hidden="true"></span><span class="cash-account-name">{{ account.account_name }}<small>{{ account.account_type.type_name }}</small></span><strong class="budget-amount">{{ account.currency }} {{ account.current_balance|floatformat:2 }}</strong></div>{% empty %}<p class="empty-state">Add an account to see balances here.</p>{% endfor %}<a class="cash-details-link" href="{% url 'finance:balances' %}">View all accounts <span aria-hidden="true">→</span></a></div>
             </section>
             <section class="panel metrics-panel" aria-label="Monthly summary">
-                <div class="metric"><p class="eyebrow">Monthly spending</p><p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg>${{ monthly_spending|floatformat:2 }}</p></div>
-                <div class="metric"><p class="eyebrow">Budget remaining</p><p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-budget"/></svg>${{ budget_remaining|floatformat:2 }}</p></div>
-                <div class="metric"><p class="eyebrow">Credit card balance</p><p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg>${{ credit_card_balance|floatformat:2 }}</p></div>
+                <div class="metric"><p class="eyebrow">Monthly spending</p>{% for total in monthly_spending_totals %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg>{{ total.currency }} {{ total.total|floatformat:2 }}</p>{% empty %}<p class="metric-value">—</p>{% endfor %}{% for comparison in month_comparison %}<p class="small-label">{{ comparison.currency }} vs same period last month: {% if comparison.has_prior_spending %}{% if comparison.spending_change_percent > 0 %}+{% endif %}{{ comparison.spending_change_percent }}%{% else %}no prior spending{% endif %}</p>{% endfor %}</div>
+                <div class="metric"><p class="eyebrow">Monthly income</p>{% for comparison in month_comparison %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-income"/></svg>{{ comparison.currency }} {{ comparison.current_income|floatformat:2 }}</p><p class="small-label">Net cash flow: {{ comparison.currency }} {{ comparison.current_net_flow|floatformat:2 }}</p>{% empty %}<p class="metric-value">—</p>{% endfor %}</div>
+                <div class="metric"><p class="eyebrow">Budget remaining</p>{% for total in budget_remaining_totals %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-budget"/></svg>{{ total.currency }} {{ total.total|floatformat:2 }}</p>{% empty %}<p class="metric-value">—</p>{% endfor %}</div>
+                <div class="metric"><p class="eyebrow">Credit card balance</p>{% for total in credit_card_balances %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg>{{ total.currency }} {{ total.total|floatformat:2 }}</p>{% empty %}<p class="metric-value">No card accounts</p>{% endfor %}</div>
             </section>
             <section class="panel spending-panel" aria-labelledby="spending-chart-title">
-                <div class="panel-heading"><div><h2 id="spending-chart-title">Spending breakdown</h2><p class="small-label">{{ current_month }}</p></div></div>
-                {% if spending_chart %}
+                <div class="panel-heading"><div><h2 id="spending-chart-title">Spending breakdown</h2><p class="small-label">{{ current_month }} · by currency</p></div></div>
+                {% for chart in spending_charts %}
                     <svg class="spending-pie" viewBox="0 0 200 200" role="img" aria-label="Monthly spending by category">
-                        {% for segment in spending_chart %}<path d="{{ segment.path }}" fill="{{ segment.color }}" stroke="#151a1c" stroke-width="2"><title>{{ segment.name }}: ${{ segment.amount|floatformat:2 }} ({{ segment.percent }}%)</title></path>{% endfor %}
+                        {% for segment in chart.segments %}<path d="{{ segment.path }}" fill="{{ segment.color }}" stroke="#151a1c" stroke-width="2"><title>{{ segment.name }}: {{ chart.currency }} {{ segment.amount|floatformat:2 }} ({{ segment.percent }}%)</title></path>{% endfor %}
                     </svg>
-                    <ul class="spending-legend">{% for segment in spending_chart %}<li><span class="legend-swatch" style="--segment-color: {{ segment.color }}"></span><span>{{ segment.name }}</span><strong>${{ segment.amount|floatformat:2 }}</strong></li>{% endfor %}</ul>
-                {% else %}
+                    <p class="small-label">{{ chart.currency }} total: {{ chart.currency }} {{ chart.total|floatformat:2 }}</p>
+                    <ul class="spending-legend">{% for segment in chart.segments %}<li><span class="legend-swatch" style="--segment-color: {{ segment.color }}"></span><span>{{ segment.name }}</span><strong>{{ chart.currency }} {{ segment.amount|floatformat:2 }}</strong></li>{% endfor %}</ul>
+                {% empty %}
                     <p class="empty-state spending-empty">No spending recorded this month.</p>
-                {% endif %}
+                {% endfor %}
             </section>
         </div>
         <div class="details-grid">
@@ -44,7 +46,7 @@
                     <div class="transaction-row">
                         <span class="icon-tile compact-icon {% if transaction.transaction_type == 'credit' %}income{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% if transaction.transaction_type == 'credit' %}#icon-income{% elif transaction.category.category_name == 'Groceries' %}#icon-cart{% elif transaction.category.category_name == 'Dining' %}#icon-coffee{% elif transaction.category.category_name == 'Transport' %}#icon-fuel{% else %}#icon-ledger{% endif %}"/></svg></span>
                         <div class="transaction-summary"><strong>{% if transaction.description %}{{ transaction.description }}{% elif transaction.payee %}{{ transaction.payee.payee_name }}{% else %}Transaction{% endif %}</strong><span>{{ transaction.category.category_name|default:'Uncategorized' }} · {{ transaction.transaction_date|date:'M j' }}</span></div>
-                        <strong class="transaction-amount {% if transaction.transaction_type == 'credit' %}income{% endif %}">{% if transaction.transaction_type == 'credit' %}+{% else %}-{% endif %}${{ transaction.amount|floatformat:2 }}</strong>
+                        <strong class="transaction-amount {% if transaction.transaction_type == 'credit' %}income{% endif %}">{% if transaction.transaction_type == 'credit' %}+{% else %}-{% endif %}{{ transaction.account.currency }} {{ transaction.amount|floatformat:2 }}</strong>
                         <div class="transaction-row-actions">
                             <a href="{% url 'finance:transaction-edit' transaction.pk %}" aria-label="Edit transaction: {{ transaction.description|default:'Transaction' }}">Edit</a>
                         </div>
@@ -62,8 +64,12 @@
                 <div class="panel-heading"><div><h2 id="budgets-title">Budgets</h2><span class="small-label">{{ current_month }}</span></div><a class="text-button" href="{% url 'finance:budgets' %}">View all →</a></div>
                 <div class="budget-list">{% for budget in budgets %}<div class="budget-row">
                     <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="{% if budget.name == 'Groceries' %}#icon-cart{% elif budget.name == 'Dining out' %}#icon-coffee{% else %}#icon-fuel{% endif %}"/></svg></span>
-                    <div class="budget-content"><div class="budget-label"><span>{{ budget.name }}</span><span class="budget-amount"><strong>${{ budget.spent }}</strong><span> / ${{ budget.limit }}</span></span></div><progress value="{{ budget.spent }}" max="{{ budget.limit }}" aria-label="{{ budget.name }} spending">{{ budget.percent }}%</progress><div class="budget-meta"><span>${{ budget.remaining }} remaining</span><span>{{ budget.percent }}%</span></div></div>
+                    <div class="budget-content"><div class="budget-label"><span>{{ budget.name }}</span><span class="budget-amount"><strong>{{ budget.currency }} {{ budget.spent }}</strong><span> / {{ budget.currency }} {{ budget.limit }}</span></span></div><progress value="{{ budget.spent }}" max="{{ budget.limit }}" aria-label="{{ budget.name }} spending">{{ budget.percent }}%</progress><div class="budget-meta"><span>{{ budget.currency }} {{ budget.remaining }} remaining</span><span>{{ budget.percent }}%</span></div></div>
                 </div>{% empty %}<p class="empty-state">No budgets to display.</p>{% endfor %}</div>
+            </section>
+            <section class="panel budgets-panel" aria-labelledby="recurring-title">
+                <div class="panel-heading"><div><h2 id="recurring-title">Upcoming recurring</h2><span class="small-label">Due soon or overdue</span></div><a class="text-button" href="{% url 'finance:recurring' %}">Manage →</a></div>
+                <div class="budget-list">{% for entry in upcoming_recurring %}<div class="budget-row"><strong>{{ entry.description }}</strong><div class="budget-meta"><span>{{ entry.account.currency }} {{ entry.amount|floatformat:2 }} · {{ entry.get_transaction_type_display }}</span><span>{{ entry.next_date|date:'M j' }}</span></div></div>{% empty %}<p class="empty-state">No recurring reminders due in the next 31 days.</p>{% endfor %}</div>
             </section>
         </div>
         <section class="panel investment-preview" id="stocks-news" aria-labelledby="investment-preview-title">

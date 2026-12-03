@@ -7,6 +7,7 @@
     <div class="investment-summary">
         <section class="panel investment-stat"><p class="eyebrow" id="portfolio-value-label">Portfolio value</p><p class="investment-stat-value" id="portfolio-value">{% if not holdings %}$0.00{% else %}—{% endif %}</p></section>
         <section class="panel investment-stat"><p class="eyebrow">Day change</p><p class="investment-stat-value"><span id="portfolio-day">—</span><span class="investment-stat-percent" id="portfolio-day-percent"></span></p></section>
+        <section class="panel investment-stat"><p class="eyebrow">Unrealized return</p><p class="investment-stat-value"><span id="portfolio-return">—</span><span class="investment-stat-percent" id="portfolio-return-percent"></span></p></section>
         <section class="panel investment-stat"><p class="eyebrow">Holdings</p><p class="investment-stat-value"><span id="holding-count">{{ holdings|length }}</span><span class="investment-stat-detail">Stocks &amp; ETFs</span></p></section>
     </div>
     <div class="investment-update-bar"><p class="market-updated" id="market-updated">Quotes load when this section is visible.</p><button class="text-button" id="market-retry" type="button">Refresh</button></div>
@@ -15,10 +16,10 @@
         <div class="panel-heading"><h2 id="holdings-title">Your holdings</h2><span class="small-label">Latest available quotes</span></div>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Your holdings; scroll horizontally to see all columns">
             <table class="holdings-table">
-                <thead><tr><th scope="col">Investment</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Price chng</th><th scope="col">Day change $</th><th scope="col">Market value</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th scope="col">Investment</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Price chng</th><th scope="col">Day change $</th><th scope="col">Cost basis</th><th scope="col">Unrealized return</th><th scope="col">Market value</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody id="holdings-body">
-                    {% for holding in holdings %}<tr><td><div class="investment-identity"><span class="investment-badge" aria-hidden="true">{{ holding.symbol|slice:':1' }}</span><div><strong>{{ holding.symbol }}</strong><span class="investment-company">{{ holding.name }}</span></div></div></td><td>{{ holding.shares|floatformat:'-6' }}</td><td>—</td><td>—</td><td>—</td><td>—</td><td><a class="text-button" href="{% url 'finance:holding-edit' holding.pk %}" aria-label="Edit {{ holding.symbol }}">Edit</a></td></tr>
-                    {% empty %}<tr><td colspan="7" class="investment-empty">Add your first holding to track its price and value automatically.</td></tr>{% endfor %}
+                    {% for holding in holdings %}<tr><td><div class="investment-identity"><span class="investment-badge" aria-hidden="true">{{ holding.symbol|slice:':1' }}</span><div><strong>{{ holding.symbol }}</strong><span class="investment-company">{{ holding.name }}</span></div></div></td><td>{{ holding.shares|floatformat:'-6' }}</td><td>—</td><td>—</td><td>—</td><td>{% if holding.cost_basis %}USD {{ holding.cost_basis|floatformat:2 }}{% else %}—{% endif %}</td><td>—</td><td>—</td><td><a class="text-button" href="{% url 'finance:holding-edit' holding.pk %}" aria-label="Edit {{ holding.symbol }}">Edit</a></td></tr>
+                    {% empty %}<tr><td colspan="9" class="investment-empty">Add your first holding to track its price and value automatically.</td></tr>{% endfor %}
                 </tbody>
             </table>
         </div>
@@ -40,5 +41,5 @@
         </section>
     </div>
     <noscript><p class="market-status">Enable JavaScript to load automatic quotes and news. Your saved holdings can still be edited.</p></noscript>
-    <p class="market-disclaimer">Holdings are entered manually and tracked separately from account balances. Prices may be delayed. Quotes and company news provided by Finnhub; articles link to their original publishers.</p>
+    <p class="market-disclaimer">Holdings are entered manually and tracked separately from account balances. Unrealized returns use your manually entered cost basis and exclude dividends, fees, and taxes. Prices may be delayed. Quotes and company news provided by Finnhub; articles link to their original publishers.</p>
 </section>

@@ -1,4 +1,7 @@
 import re
+import calendar
+from datetime import timedelta
+from decimal import Decimal
 from math import cos, radians, sin
 
 from django.contrib.auth.decorators import login_required
@@ -12,8 +15,17 @@ from django.views.decorators.http import require_http_methods
 from django.core.paginator import Paginator
 
 from .forms import AccountForm, BudgetForm, TransactionForm
-from .models import Account, Budget, Transaction, Holding, WatchlistEntry
+from .models import (
+    Account,
+    Budget,
+    Holding,
+    NetWorthSnapshot,
+    RecurringTransaction,
+    Transaction,
+    WatchlistEntry,
+)
 from .notifications import budget_groups, update_budget_email_alerts
+from .market_data import MarketDataError, load_market_content
 
 
 SPENDING_CHART_COLORS = (
@@ -113,6 +125,7 @@ def dashboard(request):
     ).select_related("category"):
         spent = user_transactions.filter(
             category=budget.category,
+            account__currency=budget.currency,
             transaction_type=Transaction.TransactionType.DEBIT,
             transaction_date__range=(budget.period_start, budget.period_end),
         ).aggregate(total=Sum("amount"))["total"] or 0
@@ -120,6 +133,7 @@ def dashboard(request):
         budgets.append(
             {
                 "name": budget.category.category_name,
+                "currency": budget.currency,
                 "spent": spent,
                 "limit": budget.amount,
                 "percent": percent,
@@ -127,28 +141,69 @@ def dashboard(request):
             }
         )
 
-    category_spending = list(
+    monthly_rows = list(
         user_transactions.filter(
             transaction_type=Transaction.TransactionType.DEBIT,
             transaction_date__gte=month_start,
             transaction_date__lte=today,
         )
-        .values("category__category_name")
+        .values("account__currency", "category__category_name")
         .annotate(total=Sum("amount"))
-        .order_by("-total")
+        .order_by("account__currency", "-total")
     )
-    monthly_debits = sum((item["total"] for item in category_spending), 0)
-    spending_chart = []
-    if monthly_debits:
+    monthly_spending_totals = {}
+    spending_charts = []
+    previous_month_start = (month_start - timedelta(days=1)).replace(day=1)
+    month_totals = {}
+    previous_month_end = previous_month_start.replace(
+        day=min(
+            today.day,
+            calendar.monthrange(previous_month_start.year, previous_month_start.month)[1],
+        )
+    )
+    for period, start_date, end_date in (
+        ("previous", previous_month_start, previous_month_end),
+        ("current", month_start, today),
+    ):
+        for row in (
+            user_transactions.filter(
+                transaction_date__gte=start_date,
+                transaction_date__lte=end_date,
+            )
+            .values("account__currency", "transaction_type")
+            .annotate(total=Sum("amount"))
+        ):
+            currency = row["account__currency"]
+            totals = month_totals.setdefault(
+                currency,
+                {
+                    "currency": currency,
+                    "current_spending": 0,
+                    "previous_spending": 0,
+                    "current_income": 0,
+                    "previous_income": 0,
+                    "has_prior_spending": False,
+                },
+            )
+            label = "spending" if row["transaction_type"] == "debit" else "income"
+            totals[f"{period}_{label}"] = row["total"]
+            if period == "previous" and label == "spending":
+                totals["has_prior_spending"] = row["total"] != 0
+    for currency in sorted({row["account__currency"] for row in monthly_rows}):
+        category_spending = [
+            row for row in monthly_rows if row["account__currency"] == currency
+        ]
+        monthly_total = sum((item["total"] for item in category_spending), 0)
+        monthly_spending_totals[currency] = monthly_total
+        chart_segments = []
         start_angle = -90
         for index, item in enumerate(category_spending):
-            amount = item["total"]
-            share = float(amount / monthly_debits)
+            share = float(item["total"] / monthly_total) if monthly_total else 0
             end_angle = start_angle + share * 360
-            spending_chart.append(
+            chart_segments.append(
                 {
                     "name": item["category__category_name"] or "Uncategorized",
-                    "amount": amount,
+                    "amount": item["total"],
                     "percent": round(share * 100),
                     "color": SPENDING_CHART_COLORS[index % len(SPENDING_CHART_COLORS)],
                     "path": _pie_slice_path(
@@ -159,28 +214,84 @@ def dashboard(request):
                 }
             )
             start_angle = end_angle
-    budget_remaining = sum((budget["remaining"] for budget in budgets), 0)
-    credit_card_balance = user_accounts.filter(
+        spending_charts.append(
+            {"currency": currency, "total": monthly_total, "segments": chart_segments}
+        )
+    month_comparison = []
+    for currency, totals in sorted(month_totals.items()):
+        previous = totals["previous_spending"]
+        current = totals["current_spending"]
+        change_percent = (
+            round(float((current - previous) / previous) * 100, 1)
+            if previous
+            else None
+        )
+        month_comparison.append(
+            {
+                **totals,
+                "spending_change_percent": change_percent,
+                "current_net_flow": (
+                    totals["current_income"] - totals["current_spending"]
+                ),
+                "previous_net_flow": (
+                    totals["previous_income"] - totals["previous_spending"]
+                ),
+            }
+        )
+    budget_remaining_totals = {}
+    for budget in budgets:
+        budget_remaining_totals[budget["currency"]] = (
+            budget_remaining_totals.get(budget["currency"], 0) + budget["remaining"]
+        )
+    credit_card_balances = list(user_accounts.filter(
         Q(account_type__type_name__icontains="credit")
         | Q(account_type__type_name__icontains="card")
-    ).aggregate(total=Sum("current_balance"))["total"] or 0
+    ).values("currency").annotate(total=Sum("current_balance")).order_by("currency"))
+    cash_totals = list(
+        user_accounts.values("currency")
+        .annotate(total=Sum("current_balance"))
+        .order_by("currency")
+    )
 
     context = {
         "holdings": Holding.objects.filter(user=request.user),
         "holding_preview": Holding.objects.filter(user=request.user).order_by("symbol")[:4],
         "watchlist_entries": WatchlistEntry.objects.filter(user=request.user),
         "accounts": user_accounts.select_related("account_type"),
-        "cash_totals": user_accounts.values("currency")
-        .annotate(total=Sum("current_balance"))
-        .order_by("currency"),
+        "cash_totals": cash_totals,
+        "available_cash_by_currency": cash_totals,
         "transactions": transactions,
         "transaction_page": transaction_page,
         "budgets": budgets,
-        "available_cash": user_accounts.aggregate(total=Sum("current_balance"))["total"] or 0,
-        "monthly_spending": monthly_debits,
-        "spending_chart": spending_chart,
-        "budget_remaining": budget_remaining,
-        "credit_card_balance": credit_card_balance,
+        "monthly_spending_totals": [
+            {"currency": currency, "total": total}
+            for currency, total in monthly_spending_totals.items()
+        ],
+        "budget_remaining_totals": [
+            {"currency": currency, "total": total}
+            for currency, total in budget_remaining_totals.items()
+        ],
+        "credit_card_balances": credit_card_balances,
+        "upcoming_recurring": RecurringTransaction.objects.filter(
+            user=request.user,
+            active=True,
+            next_date__lte=today + timedelta(days=31),
+        ).select_related("account")[:5],
+        "available_cash": user_accounts.filter(currency="USD").aggregate(
+            total=Sum("current_balance")
+        )["total"] or 0,
+        "monthly_spending": monthly_spending_totals.get("USD", 0),
+        "spending_chart": next(
+            (chart["segments"] for chart in spending_charts if chart["currency"] == "USD"),
+            [],
+        ),
+        "spending_charts": spending_charts,
+        "month_comparison": month_comparison,
+        "budget_remaining": budget_remaining_totals.get("USD", 0),
+        "credit_card_balance": next(
+            (row["total"] for row in credit_card_balances if row["currency"] == "USD"),
+            0,
+        ),
         "current_month": today.strftime("%B %Y"),
         "transaction_form": transaction_form,
         "account_form": account_form,
@@ -328,15 +439,21 @@ def budgets(request):
     ).order_by("-period_start", "category__category_name"):
         spent = entries.filter(
             category=budget.category,
+            account__currency=budget.currency,
             transaction_date__range=(budget.period_start, budget.period_end),
         ).aggregate(total=Sum("amount"))["total"] or 0
+        period_days = max((budget.period_end - budget.period_start).days + 1, 1)
+        elapsed_days = min(max((today - budget.period_start).days + 1, 1), period_days)
+        projected = spent * period_days / elapsed_days if budget.period_start <= today else spent
         budget_rows.append(
             {
                 "category": budget.category.category_name,
+                "currency": budget.currency,
                 "period_start": budget.period_start,
                 "period_end": budget.period_end,
                 "spent": spent,
                 "limit": budget.amount,
+                "projected": projected,
                 "remaining": max(budget.amount - spent, 0),
                 "over_budget": max(spent - budget.amount, 0),
                 "percent": min(round(spent / budget.amount * 100), 100)
@@ -346,6 +463,13 @@ def budgets(request):
             }
         )
     active_budgets = [budget for budget in budget_rows if budget["is_current"]]
+    current_by_currency = {}
+    for budget in active_budgets:
+        totals = current_by_currency.setdefault(
+            budget["currency"], {"currency": budget["currency"], "limit": 0, "spent": 0}
+        )
+        totals["limit"] += budget["limit"]
+        totals["spent"] += budget["spent"]
     return render(
         request,
         "members/budgets.html",
@@ -356,17 +480,91 @@ def budgets(request):
             "budgets": budget_rows,
             "current_budget_count": len(active_budgets),
             "current_limit_total": sum(
-                (budget["limit"] for budget in active_budgets), 0
+                (budget["limit"] for budget in active_budgets if budget["currency"] == "USD"), 0
             ),
             "current_spent_total": sum(
-                (budget["spent"] for budget in active_budgets), 0
+                (budget["spent"] for budget in active_budgets if budget["currency"] == "USD"), 0
             ),
+            "current_budget_currencies": sorted(
+                {budget["currency"] for budget in active_budgets}
+            ),
+            "current_budget_totals": list(current_by_currency.values()),
         },
     )
 
 
 @login_required
 def balances(request):
+    today = timezone.localdate()
+    if request.method == "POST":
+        cash_by_currency = {
+            row["currency"]: row["total"]
+            for row in Account.objects.filter(user=request.user)
+            .values("currency")
+            .annotate(total=Sum("current_balance"))
+        }
+        holdings = list(Holding.objects.filter(user=request.user))
+        if not cash_by_currency and not holdings:
+            messages.info(request, "Add an account or investment before capturing a net worth snapshot.")
+            return redirect("finance:balances")
+        investment_total = 0
+        market_complete = True
+        if holdings:
+            try:
+                quotes, _, _ = load_market_content(
+                    list(dict.fromkeys(holding.symbol for holding in holdings)), []
+                )
+            except MarketDataError:
+                quotes = {}
+                market_complete = False
+            else:
+                market_complete = all(
+                    quotes.get(holding.symbol)
+                    and not quotes[holding.symbol].get("stale", False)
+                    for holding in holdings
+                )
+                if market_complete:
+                    investment_total = sum(
+                        (
+                            Decimal(quotes[holding.symbol]["price"]) * holding.shares
+                            for holding in holdings
+                        ),
+                        Decimal("0"),
+                    )
+        for currency, account_total in cash_by_currency.items():
+            currency_investments = (
+                investment_total
+                if currency == "USD" and (market_complete or not holdings)
+                else (Decimal("0") if currency != "USD" else None)
+            )
+            NetWorthSnapshot.objects.update_or_create(
+                user=request.user,
+                snapshot_date=today,
+                currency=currency,
+                defaults={
+                    "account_total": account_total,
+                    "investment_total": currency_investments,
+                },
+            )
+        if "USD" not in cash_by_currency and holdings:
+            NetWorthSnapshot.objects.update_or_create(
+                user=request.user,
+                snapshot_date=today,
+                currency="USD",
+                defaults={
+                    "account_total": Decimal("0"),
+                    "investment_total": investment_total if market_complete else None,
+                },
+            )
+        if holdings and not market_complete:
+            messages.warning(
+                request,
+                "Cash balances were saved. Investment value is incomplete because one or more live quotes were unavailable.",
+            )
+        else:
+            messages.success(request, "Net worth snapshot saved.")
+        return redirect("finance:balances")
+
     accounts = Account.objects.filter(user=request.user).select_related(
         "account_type"
     ).annotate(
@@ -376,15 +574,44 @@ def balances(request):
     totals = Account.objects.filter(user=request.user).values("currency").annotate(
         total=Sum("current_balance")
     ).order_by("currency")
+    snapshots = NetWorthSnapshot.objects.filter(
+        user=request.user, snapshot_date__gte=today - timedelta(days=365)
+    ).order_by("-snapshot_date", "currency")
+    grouped_snapshots = {}
+    for snapshot in snapshots:
+        bucket = grouped_snapshots.setdefault(
+            snapshot.currency, {"currency": snapshot.currency, "rows": []}
+        )
+        total = (
+            snapshot.account_total + snapshot.investment_total
+            if snapshot.investment_total is not None
+            else None
+        )
+        bucket["rows"].append(
+            {"date": snapshot.snapshot_date, "total": total, "complete": total is not None}
+        )
+    snapshot_history = []
+    for group in grouped_snapshots.values():
+        rows = group["rows"][:12]
+        comparable = [abs(row["total"]) for row in rows if row["total"] is not None]
+        scale = max(comparable, default=Decimal("0"))
+        for row in rows:
+            row["width"] = (
+                float(abs(row["total"]) / scale * 100)
+                if row["total"] is not None and scale
+                else 0
+            )
+        snapshot_history.append({**group, "rows": rows})
     return render(
         request,
         "members/balances.html",
         {
             "page_title": "Balances",
             "page_subtitle": "Your accounts, grouped by currency and activity.",
-            "current_month": timezone.localdate().strftime("%B %Y"),
+            "current_month": today.strftime("%B %Y"),
             "accounts": accounts,
             "currency_totals": totals,
+            "snapshot_history": snapshot_history,
         },
     )
 

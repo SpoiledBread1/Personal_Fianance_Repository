@@ -7,7 +7,15 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Account, AccountType, Budget, Category, MemberProfile, Transaction
+from .models import (
+    Account,
+    AccountType,
+    Budget,
+    Category,
+    MemberProfile,
+    RecurringTransaction,
+    Transaction,
+)
 
 
 CUSTOM_CATEGORY = "__new__"
@@ -395,10 +403,21 @@ class BudgetForm(forms.Form):
         widget=forms.NumberInput(attrs={"min": "0.01", "step": "0.01"}),
         label="Monthly limit",
     )
+    currency = forms.ChoiceField(label="Currency", required=False)
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
+        currencies = set(
+            Account.objects.filter(user=user).values_list("currency", flat=True)
+        )
+        currencies.add("USD")
+        self.fields["currency"].choices = [(code, code) for code in sorted(currencies)]
+        if not self.is_bound:
+            self.initial["currency"] = "USD" if "USD" in currencies else sorted(currencies)[0]
+
+    def clean_currency(self):
+        return self.cleaned_data["currency"] or "USD"
         self.fields["category_name"].choices = [
             ("", "Select a category"),
             *category_choices(),
@@ -437,5 +456,52 @@ class BudgetForm(forms.Form):
             category=category,
             period_start=period_start,
             period_end=period_end,
+            currency=self.cleaned_data["currency"],
             defaults={"amount": self.cleaned_data["amount"]},
         )[0]
+
+
+class RecurringTransactionForm(forms.ModelForm):
+    transaction_type = forms.ChoiceField(
+        choices=(
+            (Transaction.TransactionType.DEBIT, "Expense"),
+            (Transaction.TransactionType.CREDIT, "Income"),
+        ),
+        label="Type",
+    )
+
+    class Meta:
+        model = RecurringTransaction
+        fields = (
+            "account",
+            "transaction_type",
+            "amount",
+            "description",
+            "category",
+            "frequency",
+            "next_date",
+        )
+        widgets = {
+            "next_date": forms.DateInput(attrs={"type": "date"}),
+            "amount": forms.NumberInput(attrs={"min": "0.01", "step": "0.01"}),
+        }
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["account"].queryset = Account.objects.filter(user=user)
+        self.fields["category"].queryset = Category.objects.order_by("category_name")
+        self.fields["category"].required = False
+
+    def clean_amount(self):
+        amount = self.cleaned_data["amount"]
+        if amount <= 0:
+            raise forms.ValidationError("Enter an amount greater than zero.")
+        return amount
+
+    def save(self, commit=True):
+        entry = super().save(commit=False)
+        entry.user = self.user
+        if commit:
+            entry.save()
+        return entry

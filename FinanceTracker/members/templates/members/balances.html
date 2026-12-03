@@ -3,6 +3,24 @@
 {% block title %}Balances · Sable{% endblock %}
 {% block section_actions %}<a class="button button-gold" href="{% url 'finance:dashboard' %}?dialog=account-dialog">+ Add account</a>{% endblock %}
 {% block section_content %}
+<section class="panel snapshot-card">
+    <div><p class="eyebrow gold">Net worth history</p><h2>Save a snapshot</h2><p>Capture balances now. Investment values use available US stock quotes; currencies are never combined or converted.</p></div>
+    <form method="post">{% csrf_token %}<button class="button button-outline" type="submit">Capture today’s snapshot</button></form>
+</section>
+{% if snapshot_history %}
+<section class="snapshot-history-grid" aria-label="Net worth history by currency">
+    {% for group in snapshot_history %}
+    <article class="panel snapshot-history-card">
+        <div class="panel-heading"><div><h2>{{ group.currency }} history</h2><p class="small-label">Latest 12 snapshots</p></div></div>
+        <ol class="snapshot-history-list">
+            {% for row in group.rows %}<li><span>{{ row.date|date:'M j, Y' }}</span><strong>{% if row.complete %}{{ group.currency }} {{ row.total|floatformat:2 }}{% else %}Cash only · investment quote unavailable{% endif %}</strong><span class="snapshot-bar-track" aria-hidden="true"><span class="snapshot-bar" style="width: {{ row.width }}%"></span></span></li>{% endfor %}
+        </ol>
+    </article>
+    {% endfor %}
+</section>
+{% else %}
+<section class="panel empty-panel"><h2>No history yet</h2><p>Capture a snapshot to start tracking balances over time.</p></section>
+{% endif %}
 <section class="balance-overview-grid" aria-label="Account totals by currency">
     {% for total in currency_totals %}<article class="panel balance-total-card"><span class="balance-total-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg></span><span class="eyebrow">Total in {{ total.currency }}</span><strong>{{ total.currency }} {{ total.total|floatformat:2 }}</strong></article>{% empty %}
     <article class="panel empty-panel"><h2>No accounts yet</h2><p>Add an account to see a clear view of its balance and activity.</p><a class="button button-gold" href="{% url 'finance:dashboard' %}?dialog=account-dialog">Add your first account</a></article>

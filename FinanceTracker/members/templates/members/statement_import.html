@@ -1,0 +1,42 @@
+{% extends 'members/section_base.html' %}
+{% block title %}Import statement · Sable{% endblock %}
+{% block section_actions %}<a class="button button-outline" href="{% url 'finance:transactions' %}">Back to transactions</a>{% endblock %}
+{% block section_content %}
+{% if preview %}
+<section class="panel statement-preview">
+    <div class="panel-heading"><div><h2>Review import</h2><p class="small-label">{{ preview.source|title }} · {{ preview.account_name }} · {{ preview.currency }}</p></div></div>
+    <p>{{ preview.rows|length }} valid rows · {{ preview.skipped }} pending/failed rows skipped. Existing rows are safely skipped if you import the same statement again.</p>
+    {% if preview.errors %}
+    <div class="form-error" role="alert">
+        <strong>Resolve these rows before importing:</strong>
+        <ul>{% for error in preview.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Statement preview">
+        <table class="transactions-table">
+            <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th>Amount</th></tr></thead>
+            <tbody>{% for row in preview.rows %}<tr><td>{{ row.date }}</td><td>{{ row.description }}</td><td>{{ row.category|default:'Uncategorized' }}</td><td>{{ row.transaction_type|title }}</td><td>{{ preview.currency }} {{ row.amount }}</td></tr>{% empty %}<tr><td colspan="5">No valid transactions found.</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    <div class="dialog-actions"><a class="button button-outline" href="{% url 'finance:transactions' %}">Cancel</a><form method="post">{% csrf_token %}<button class="button button-gold" name="action" value="confirm" type="submit"{% if preview.errors or not preview.rows %} disabled{% endif %}>Import {{ preview.rows|length }} transactions</button></form></div>
+</section>
+{% endif %}
+<section class="panel statement-upload-card">
+    <p class="eyebrow gold">CSV statement import</p>
+    <h2>Bring your activity into Sable</h2>
+    <p>Upload an exported CSV from PayPal, Venmo, a credit/debit card, or another provider. Common Date, Description, Amount, Type, Status, and Category headers are recognized. You can review everything before it is added.</p>
+    <p class="form-hint">Choose a separate account for each payment source. Set its starting balance to the statement’s opening balance first; importing adjusts it by the transactions. Positive amounts can mean spending or money received, so choose the convention that matches your statement. Nothing is imported until you confirm the preview.</p>
+    <form method="post" enctype="multipart/form-data" class="statement-upload-form">
+        {% csrf_token %}
+        {% for field in form %}
+        <div class="entry-field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<p class="form-hint">{{ field.help_text }}</p>{% endif %}
+            {% if field.errors %}<div class="field-errors" role="alert">{{ field.errors }}</div>{% endif %}
+        </div>
+        {% endfor %}
+        <button class="button button-gold" type="submit">Preview statement</button>
+    </form>
+</section>
+{% endblock %}

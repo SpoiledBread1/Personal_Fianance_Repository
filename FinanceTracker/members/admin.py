@@ -8,7 +8,9 @@ from .models import (
     Holding,
     MarketCache,
     MemberProfile,
+    NetWorthSnapshot,
     Payee,
+    RecurringTransaction,
     Tag,
     Transaction,
     TransactionTag,
@@ -110,14 +112,14 @@ class TransactionAdmin(admin.ModelAdmin):
 
 @admin.register(Budget)
 class BudgetAdmin(admin.ModelAdmin):
-    list_display = ("category", "user", "amount", "period_start", "period_end")
-    list_filter = ("period_start", "period_end", "category")
+    list_display = ("category", "user", "amount", "currency", "period_start", "period_end")
+    list_filter = ("currency", "period_start", "period_end", "category")
     search_fields = ("category__category_name", "user__username", "user__email")
     autocomplete_fields = ("user", "category")
     list_select_related = ("user", "category")
     date_hierarchy = "period_start"
     fieldsets = (
-        ("Budget", {"fields": ("user", "category", "amount")}),
+        ("Budget", {"fields": ("user", "category", "amount", "currency")}),
         ("Period", {"fields": ("period_start", "period_end")}),
     )
 
@@ -132,7 +134,7 @@ class MemberProfileAdmin(admin.ModelAdmin):
 
 @admin.register(Holding)
 class HoldingAdmin(admin.ModelAdmin):
-    list_display = ("symbol", "name", "shares", "user")
+    list_display = ("symbol", "name", "shares", "cost_basis", "user")
     list_filter = ("symbol",)
     search_fields = ("symbol", "name", "user__username", "user__email")
     autocomplete_fields = ("user",)
@@ -160,6 +162,22 @@ class MarketCacheAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+
+@admin.register(RecurringTransaction)
+class RecurringTransactionAdmin(admin.ModelAdmin):
+    list_display = ("description", "user", "account", "amount", "frequency", "next_date", "active")
+    list_filter = ("frequency", "active", "transaction_type")
+    search_fields = ("description", "user__username", "user__email", "account__account_name")
+    autocomplete_fields = ("user", "account", "category")
+
+
+@admin.register(NetWorthSnapshot)
+class NetWorthSnapshotAdmin(admin.ModelAdmin):
+    list_display = ("user", "snapshot_date", "currency", "account_total", "investment_total")
+    list_filter = ("currency", "snapshot_date")
+    search_fields = ("user__username", "user__email")
+    autocomplete_fields = ("user",)
 
 
 admin.site.site_header = "Sable Finance Administration"

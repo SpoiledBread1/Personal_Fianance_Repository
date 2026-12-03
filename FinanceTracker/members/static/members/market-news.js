@@ -37,7 +37,7 @@
         if (!entries.length) {
             const row = node('tr');
             const cell = node('td', 'investment-empty', 'Add your first holding to track its price and value automatically.');
-            cell.colSpan = 7;
+            cell.colSpan = 9;
             row.append(cell);
             body.append(row);
         }
@@ -67,8 +67,13 @@
             edit.href = entry.edit_url;
             edit.setAttribute('aria-label', `Edit ${entry.symbol}`);
             editCell.append(edit);
+            const basis = node('td', '', entry.cost_basis ? `USD ${money(entry.cost_basis)}` : '—');
+            const returnCell = node('td', '', entry.unrealized_gain === null
+                ? '—'
+                : signed(entry.unrealized_gain));
+            movement(returnCell, entry.unrealized_gain);
             row.append(name, node('td', '', numbers.format(Number(entry.shares))), price, change,
-                day, node('td', '', money(entry.market_value)), editCell);
+                day, basis, returnCell, node('td', '', money(entry.market_value)), editCell);
             body.append(row);
         });
     }
@@ -121,6 +126,16 @@
         const dayPercent = section.querySelector('#portfolio-day-percent');
         dayPercent.textContent = percent(summary.day_change_percent);
         movement(dayPercent, summary.day_change_percent);
+        const portfolioReturn = section.querySelector('#portfolio-return');
+        portfolioReturn.textContent = summary.unrealized_gain === null
+            ? '—'
+            : signed(summary.unrealized_gain);
+        movement(portfolioReturn, summary.unrealized_gain);
+        const portfolioReturnPercent = section.querySelector('#portfolio-return-percent');
+        portfolioReturnPercent.textContent = summary.unrealized_gain === null || !Number(summary.cost_basis)
+            ? ''
+            : percent(Number(summary.unrealized_gain) / Number(summary.cost_basis) * 100);
+        movement(portfolioReturnPercent, summary.unrealized_gain);
         const quotes = [...data.holdings, ...data.watchlist].map(entry => entry.quote).filter(Boolean);
         const dates = quotes.map(quote => new Date(quote.quote_at).getTime());
         section.querySelector('#market-updated').textContent = dates.length

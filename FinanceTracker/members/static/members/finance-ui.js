@@ -38,6 +38,16 @@ document.querySelectorAll('.entry-form select[name="category_name"]').forEach(se
     updateCustomCategory();
 });
 
+const statementSource = document.querySelector('#id_source');
+const statementPositiveConvention = document.querySelector('#id_positive_amount');
+if (statementSource && statementPositiveConvention) {
+    statementSource.addEventListener('change', () => {
+        statementPositiveConvention.value = ['paypal', 'venmo'].includes(statementSource.value)
+            ? 'income'
+            : 'spending';
+    });
+}
+
 document.querySelector('dialog[data-reopen]')?.showModal();
 
 const requestedDialog = new URLSearchParams(window.location.search).get('dialog');

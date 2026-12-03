@@ -32,8 +32,8 @@ def market_data(request):
     else:
         quotes, headlines, errors = {}, [], ["Automatic prices and news are not available yet."]
 
-    rows, market_total, day_total, sessions = [], Decimal("0"), Decimal("0"), set()
-    complete, fresh = True, True
+    rows, market_total, day_total, cost_basis_total, sessions = [], Decimal("0"), Decimal("0"), Decimal("0"), set()
+    complete, fresh, basis_complete = True, True, True
     for entry in holdings:
         quote = quotes.get(entry.symbol)
         value = day_change = None
@@ -46,8 +46,15 @@ def market_data(request):
             fresh = fresh and not quote["stale"]
         else:
             complete = fresh = False
+        basis = entry.cost_basis
+        if basis <= 0:
+            basis_complete = False
+        else:
+            cost_basis_total += basis
         rows.append({"id": entry.pk, "symbol": entry.symbol, "name": entry.name,
                      "shares": str(entry.shares), "quote": quote, "market_value": _money(value),
+                     "cost_basis": _money(basis) if basis > 0 else None,
+                     "unrealized_gain": _money(value - basis) if value is not None and basis > 0 else None,
                      "day_change": _money(day_change),
                      "edit_url": reverse("finance:holding-edit", args=[entry.pk])})
     session_consistent = len(sessions) <= 1
@@ -65,6 +72,9 @@ def market_data(request):
         "summary": {"count": len(holdings), "market_value": _money(market_total) if complete else None,
                     "day_change": _money(day_total) if display_day else None,
                     "day_change_percent": _money(day_total / previous_value * 100) if display_day and previous_value > 0 else None,
+                    "cost_basis": _money(cost_basis_total) if basis_complete and holdings else None,
+                    "unrealized_gain": _money(market_total - cost_basis_total)
+                    if complete and basis_complete and holdings else None,
                     "stale": not fresh, "complete": complete},
     })
 
@@ -79,4 +89,3 @@ def instrument_search(request):
     except MarketDataError as error:
         return JsonResponse({"results": [], "error": str(error)}, status=503)
     return JsonResponse({"results": results})
-

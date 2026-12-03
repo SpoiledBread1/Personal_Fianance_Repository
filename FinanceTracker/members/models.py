@@ -103,6 +103,7 @@ class Transaction(models.Model):
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     transaction_type = models.CharField(max_length=6, choices=TransactionType.choices)
     description = models.CharField(max_length=255, blank=True)
+    import_fingerprint = models.CharField(max_length=64, blank=True, null=True, unique=True)
     tags = models.ManyToManyField(
         Tag, through="TransactionTag", related_name="transactions"
     )
@@ -128,6 +129,7 @@ class Budget(models.Model):
         Category, on_delete=models.CASCADE, related_name="budgets"
     )
     amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default="USD")
     period_start = models.DateField()
     period_end = models.DateField()
     alert_sent = models.BooleanField(default=False)
@@ -141,6 +143,7 @@ class Holding(models.Model):
     symbol = models.CharField(max_length=15)
     name = models.CharField(max_length=160)
     shares = models.DecimalField(max_digits=18, decimal_places=6)
+    cost_basis = models.DecimalField(max_digits=14, decimal_places=2, default=0)
 
     class Meta:
         ordering = ["symbol"]
@@ -173,3 +176,55 @@ class MarketCache(models.Model):
     fetched_at = models.DateTimeField(null=True, blank=True)
     refresh_after = models.DateTimeField(null=True, blank=True)
     lease_until = models.DateTimeField(null=True, blank=True)
+
+
+class RecurringTransaction(models.Model):
+    class Frequency(models.TextChoices):
+        WEEKLY = "weekly", "Weekly"
+        BIWEEKLY = "biweekly", "Every two weeks"
+        MONTHLY = "monthly", "Monthly"
+        YEARLY = "yearly", "Yearly"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="recurring_transactions",
+    )
+    account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="recurring_transactions")
+    category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.SET_NULL)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    transaction_type = models.CharField(max_length=6, choices=Transaction.TransactionType.choices)
+    description = models.CharField(max_length=255)
+    frequency = models.CharField(max_length=8, choices=Frequency.choices)
+    next_date = models.DateField()
+    anchor_day = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["next_date", "description"]
+
+    def save(self, *args, **kwargs):
+        if not self.anchor_day:
+            self.anchor_day = self.next_date.day
+        super().save(*args, **kwargs)
+
+
+class NetWorthSnapshot(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="net_worth_snapshots",
+    )
+    snapshot_date = models.DateField()
+    currency = models.CharField(max_length=3)
+    account_total = models.DecimalField(max_digits=14, decimal_places=2)
+    investment_total = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        ordering = ["-snapshot_date", "currency"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "snapshot_date", "currency"],
+                name="snapshot_user_date_currency",
+            )
+        ]
