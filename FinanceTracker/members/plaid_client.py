@@ -1,5 +1,6 @@
 """Small, server-only Plaid transport. Secrets and bank tokens never reach the browser."""
 import json
+import logging
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -81,7 +82,24 @@ def call(endpoint, payload=None, *, env=None):
             result = json.loads(response.read(12_000_001))
     except HTTPError as error:
         try:
-            code = json.loads(error.read(100_000)).get("error_code", "BANK_UNAVAILABLE")
+            details = json.loads(error.read(100_000))
+            code = details.get("error_code", "BANK_UNAVAILABLE")
+            if endpoint == "/link/token/create":
+                detail = str(details.get("error_message") or "No error_message provided")
+                private_values = [settings.PLAID_SECRET, settings.PLAID_CLIENT_ID]
+                private_values.extend(body.get(name) for name in ("access_token", "public_token", "link_token"))
+                for private_value in private_values:
+                    if isinstance(private_value, str) and private_value:
+                        detail = detail.replace(private_value, "[REDACTED]")
+                # Only the validation explanation and provider request ID are logged.
+                # Request bodies, headers, secrets and bank data are never printed.
+                logging.getLogger(__name__).warning(
+                    "SABLE_PLAID_DIAGNOSTIC env=%s endpoint=%s code=%s request_id=%s message=%s",
+                    target, endpoint,
+                    re.sub(r"[^A-Z0-9_]", "", str(code))[:80],
+                    re.sub(r"[^A-Za-z0-9_-]", "", str(details.get("request_id") or "unavailable"))[:100],
+                    " ".join(detail.split())[:1200],
+                )
         except (ValueError, AttributeError):
             code = "BANK_UNAVAILABLE"
         raise BankError(code if isinstance(code, str) else "BANK_UNAVAILABLE") from None
