@@ -37,7 +37,7 @@ def page(added=None, modified=None, removed=None, cursor="cursor-1", more=False)
 
 
 @override_settings(PLAID_ENV="sandbox", PLAID_CLIENT_ID="test-client", PLAID_SECRET="test-secret",
-                   PLAID_TOKEN_ENCRYPTION_KEY=TEST_KEY, PLAID_REDIRECT_URI="http://testserver/bank/link/")
+                   PLAID_TOKEN_ENCRYPTION_KEY=TEST_KEY, PLAID_REDIRECT_URI="https://testserver/bank/link/")
 class PlaidIntegrationTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="bank-tester", password="test-password")

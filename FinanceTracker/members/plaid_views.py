@@ -1,5 +1,6 @@
 import json
 import secrets
+from urllib.parse import urlsplit
 from datetime import timedelta
 
 from django.conf import settings
@@ -33,6 +34,10 @@ def _message(error):
     if error.code in RECONNECT_ERRORS:
         return "Your bank needs you to reconnect. Use Reconnect next to this bank."
     return {
+        "REDIRECT_MISSING": "The bank return URL is missing. Set PLAID_REDIRECT_URI to this site's HTTPS address followed by /bank/link/.",
+        "REDIRECT_MISMATCH": "The bank return URL does not match this Sable address. Check PLAID_REDIRECT_URI: use this site's HTTPS address followed by /bank/link/, including the trailing slash and no query string.",
+        "INVALID_REDIRECT_URI": "Plaid has not accepted the return URL. Add the exact PLAID_REDIRECT_URI to Allowed redirect URIs in the Plaid dashboard.",
+        "INVALID_API_KEYS": "Plaid rejected the credentials. Check that the Client ID and secret belong together and that the secret matches PLAID_ENV.",
         "CONFIGURATION": "Bank linking is not configured. Ask the Sable administrator to check the Plaid environment settings.",
         "TOKEN_KEY": "Sable could not unlock this connection. The administrator must restore the bank-token encryption key.",
         "SYNC_BUSY": "This bank is already syncing. Wait a moment and try again.",
@@ -45,6 +50,34 @@ def _message(error):
         "RATE_LIMIT_EXCEEDED": "Your bank is receiving too many requests. Please try again later.",
         "NO_ACCOUNTS": "No supported checking, savings or credit-card accounts were found.",
     }.get(error.code, "The bank could not complete this request. Your saved data is unchanged; please try again later.")
+
+
+def _validated_redirect(request):
+    # Render may terminate HTTPS before Django sees the request. Validate the
+    # administrator-configured public URL, not the proxy's internal scheme.
+    value = getattr(settings, "PLAID_REDIRECT_URI", "").strip()
+    if not value:
+        if api.environment() == "production":
+            raise api.BankError("REDIRECT_MISSING")
+        return ""
+    try:
+        url = urlsplit(value)
+        host = request.get_host()  # Applies Django ALLOWED_HOSTS validation.
+        local_http = (api.environment() == "sandbox" and url.scheme == "http"
+                      and url.hostname in {"localhost", "127.0.0.1", "::1"})
+        valid = (
+            (url.scheme == "https" or local_http)
+            and url.netloc.casefold() == host.casefold()
+            and url.path == reverse("finance:bank-link")
+            and not url.query and not url.fragment
+            and url.username is None and url.password is None
+            and not any(character.isspace() for character in value)
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise api.BankError("REDIRECT_MISMATCH")
+    return value
 
 
 def _bank(request, pk):
@@ -93,14 +126,9 @@ def link_token(request):
                 "account_filters": {"depository": {"account_subtypes": ["checking", "savings"]},
                                     "credit": {"account_subtypes": ["credit card"]}},
             })
-        redirect_uri = getattr(settings, "PLAID_REDIRECT_URI", "")
+        redirect_uri = _validated_redirect(request)
         if redirect_uri:
-            expected = request.build_absolute_uri(reverse("finance:bank-link"))
-            if redirect_uri != expected:
-                raise api.BankError("CONFIGURATION")
             payload["redirect_uri"] = redirect_uri
-        elif api.environment() == "production":
-            raise api.BankError("CONFIGURATION")
         result = api.call("/link/token/create", payload)
         request.session[SESSION_KEY] = {
             "link_token": result["link_token"], "user": request.user.pk,
