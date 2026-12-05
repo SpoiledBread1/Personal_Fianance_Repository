@@ -1,0 +1,10 @@
+.bank-intro { max-width: 52rem; padding: clamp(1.25rem, 4vw, 3rem); }
+.bank-intro h2 { margin: 1rem 0; }
+.bank-intro p { max-width: 65ch; line-height: 1.65; }
+.bank-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1rem; }
+.bank-connections { padding: clamp(1rem, 3vw, 2rem); margin-bottom: 1.5rem; }
+.bank-connection { padding: 1rem 0; border-top: 1px solid #ffffff20; }
+.bank-connection p { margin: .5rem 0; }
+.bank-actions form { margin: 0; }
+.bank-note { font-size: .9rem; color: #b9c1bf; }
+button:disabled { opacity: .6; cursor: wait; }

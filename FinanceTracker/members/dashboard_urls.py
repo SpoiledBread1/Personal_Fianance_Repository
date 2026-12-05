@@ -21,8 +21,15 @@ from .statement_views import statement_import
 from .recurring_views import recurring, recurring_delete, recurring_record
 from .views import signup
 
+from . import plaid_views
+
 app_name = "finance"
 urlpatterns = [
+    path("bank/link/", plaid_views.link_page, name="bank-link"),
+    path("bank/token/", plaid_views.link_token, name="bank-token"),
+    path("bank/exchange/", plaid_views.exchange, name="bank-exchange"),
+    path("bank/<int:pk>/sync/", plaid_views.sync, name="bank-sync"),
+    path("bank/<int:pk>/disconnect/", plaid_views.disconnect, name="bank-disconnect"),
     path("", dashboard, name="dashboard"),
     path("transactions/", transactions, name="transactions"),
     path("transactions/import/", statement_import, name="statement-import"),

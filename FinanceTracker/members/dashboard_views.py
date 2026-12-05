@@ -7,7 +7,7 @@ from math import cos, radians, sin
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Count, F, Max, Q, Sum
+from django.db.models import Case, Count, DecimalField, F, Max, Q, Sum, When
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -17,6 +17,7 @@ from django.core.paginator import Paginator
 from .forms import AccountForm, BudgetForm, TransactionForm
 from .models import (
     Account,
+    BankConnection,
     Budget,
     Holding,
     NetWorthSnapshot,
@@ -128,7 +129,7 @@ def dashboard(request):
             account__currency=budget.currency,
             transaction_type=Transaction.TransactionType.DEBIT,
             transaction_date__range=(budget.period_start, budget.period_end),
-        ).aggregate(total=Sum("amount"))["total"] or 0
+        ).filter(is_transfer=False).aggregate(total=Sum("amount"))["total"] or 0
         percent = min(round((spent / budget.amount) * 100), 100) if budget.amount else 0
         budgets.append(
             {
@@ -143,6 +144,7 @@ def dashboard(request):
 
     monthly_rows = list(
         user_transactions.filter(
+            is_transfer=False,
             transaction_type=Transaction.TransactionType.DEBIT,
             transaction_date__gte=month_start,
             transaction_date__lte=today,
@@ -167,6 +169,7 @@ def dashboard(request):
     ):
         for row in (
             user_transactions.filter(
+                is_transfer=False,
                 transaction_date__gte=start_date,
                 transaction_date__lte=end_date,
             )
@@ -246,7 +249,10 @@ def dashboard(request):
     credit_card_balances = list(user_accounts.filter(
         Q(account_type__type_name__icontains="credit")
         | Q(account_type__type_name__icontains="card")
-    ).values("currency").annotate(total=Sum("current_balance")).order_by("currency"))
+    ).values("currency").annotate(total=Sum(Case(
+        When(bank_account_id__isnull=False, then=-F("current_balance")),
+        default=F("current_balance"), output_field=DecimalField(),
+    ))).order_by("currency"))
     cash_totals = list(
         user_accounts.values("currency")
         .annotate(total=Sum("current_balance"))
@@ -432,6 +438,7 @@ def budgets(request):
     entries = Transaction.objects.filter(
         account__user=request.user,
         transaction_type=Transaction.TransactionType.DEBIT,
+        is_transfer=False,
     )
     budget_rows = []
     for budget in Budget.objects.filter(user=request.user).select_related(
@@ -441,7 +448,7 @@ def budgets(request):
             category=budget.category,
             account__currency=budget.currency,
             transaction_date__range=(budget.period_start, budget.period_end),
-        ).aggregate(total=Sum("amount"))["total"] or 0
+        ).filter(is_transfer=False).aggregate(total=Sum("amount"))["total"] or 0
         period_days = max((budget.period_end - budget.period_start).days + 1, 1)
         elapsed_days = min(max((today - budget.period_start).days + 1, 1), period_days)
         projected = spent * period_days / elapsed_days if budget.period_start <= today else spent
@@ -606,6 +613,7 @@ def balances(request):
         request,
         "members/balances.html",
         {
+            "bank_connections": BankConnection.objects.filter(user=request.user).order_by("created_at"),
             "page_title": "Balances",
             "page_subtitle": "Your accounts, grouped by currency and activity.",
             "current_month": today.strftime("%B %Y"),
@@ -646,6 +654,10 @@ def transaction_edit(request, pk):
         if request.method == "POST":
             entries = entries.select_for_update(of=("self",))
         entry = get_object_or_404(entries, pk=pk)
+        if entry.account.is_bank_linked and not entry.bank_transaction_id:
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied("Bank-linked account records are managed by bank sync.")
+        old_category_id, old_description = entry.category_id, entry.description
         old_account_id = entry.account_id
         old_effect = _balance_effect(entry)
         old_group = (entry.category_id, entry.transaction_date)
@@ -661,8 +673,13 @@ def transaction_edit(request, pk):
                 user=request.user,
             ).order_by("pk"))
             updated = form.save()
-            changes = {old_account_id: -old_effect}
-            changes[updated.account_id] = changes.get(updated.account_id, 0) + _balance_effect(updated)
+            if updated.bank_transaction_id:
+                updated.bank_category_edited = updated.bank_category_edited or updated.category_id != old_category_id
+                updated.bank_description_edited = updated.bank_description_edited or updated.description != old_description
+                updated.save(update_fields=["bank_category_edited", "bank_description_edited"])
+            changes = {} if updated.bank_transaction_id else {old_account_id: -old_effect}
+            if not updated.bank_transaction_id:
+                changes[updated.account_id] = changes.get(updated.account_id, 0) + _balance_effect(updated)
             for account_id in sorted(changes):
                 Account.objects.filter(pk=account_id, user=request.user).update(
                     current_balance=F("current_balance") + changes[account_id]
@@ -691,6 +708,9 @@ def transaction_delete(request, pk):
         if request.method == "POST":
             entries = entries.select_for_update(of=("self",))
         entry = get_object_or_404(entries, pk=pk)
+        if entry.bank_transaction_id or entry.account.is_bank_linked:
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied("Bank-imported transactions cannot be deleted here. Correct them with your bank.")
         if request.method == "POST":
             deleted_group = (entry.category_id, entry.transaction_date)
             Account.objects.filter(pk=entry.account_id, user=request.user).update(

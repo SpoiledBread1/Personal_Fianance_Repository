@@ -79,6 +79,9 @@ def recurring_record(request, pk):
             pk=entry.account_id,
             user=request.user,
         )
+        if account.is_bank_linked:
+            messages.error(request, "This account is bank-linked. Sync it instead of recording a duplicate payment.")
+            return redirect("finance:recurring")
         created = Transaction.objects.create(
             account=account,
             category=entry.category,

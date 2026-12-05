@@ -71,7 +71,7 @@ class StatementUploadForm(forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["account"].queryset = Account.objects.filter(user=user).order_by(
+        self.fields["account"].queryset = Account.objects.filter(user=user, bank_account_id__isnull=True).order_by(
             "account_name"
         )
 
@@ -257,6 +257,9 @@ def parse_statement(content, *, positive_amount, source="other"):
 @transaction.atomic
 def commit_statement(user, account, rows):
     account = Account.objects.select_for_update().get(pk=account.pk, user=user)
+    if account.is_bank_linked:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied("Bank-linked accounts are updated by bank sync.")
     created = 0
     balance_delta = Decimal("0")
     changed_groups = set()

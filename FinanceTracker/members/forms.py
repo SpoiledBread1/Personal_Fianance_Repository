@@ -297,6 +297,11 @@ class TransactionForm(forms.ModelForm):
         self.fields["account"].queryset = Account.objects.filter(user=user).order_by(
             "account_name"
         )
+        if self.instance.pk and self.instance.bank_transaction_id:
+            for name in ("account", "amount", "transaction_date", "transaction_type"):
+                self.fields[name].disabled = True
+        else:
+            self.fields["account"].queryset = self.fields["account"].queryset.filter(bank_account_id__isnull=True)
         self.fields["category_name"].choices = category_choices(
             include_uncategorized=True
         )
@@ -489,7 +494,7 @@ class RecurringTransactionForm(forms.ModelForm):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
-        self.fields["account"].queryset = Account.objects.filter(user=user)
+        self.fields["account"].queryset = Account.objects.filter(user=user, bank_account_id__isnull=True)
         self.fields["category"].queryset = Category.objects.order_by("category_name")
         self.fields["category"].required = False
 

@@ -1,0 +1,10 @@
+{% extends 'members/section_base.html' %}
+{% block title %}Disconnect bank · Sable{% endblock %}
+{% block section_content %}
+<section class="panel" style="padding: 2rem; max-width: 44rem;">
+    <h1>Disconnect {{ connection.institution_name }}?</h1>
+    <p>This revokes this connection’s Plaid access. Imported accounts, transactions and the last recorded balances remain in Sable, marked disconnected. They will stop updating.</p>
+    <p>This does not delete your bank account or move any money. On a Trial plan, disconnecting does not restore a used connection slot.</p>
+    <form method="post">{% csrf_token %}<button class="button button-gold" type="submit">Disconnect bank</button> <a class="button button-outline" href="{% url 'finance:balances' %}">Cancel</a></form>
+</section>
+{% endblock %}

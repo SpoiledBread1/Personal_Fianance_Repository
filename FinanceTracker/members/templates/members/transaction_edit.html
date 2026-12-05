@@ -8,7 +8,7 @@
         <form method="post" class="entry-form">
             {% csrf_token %}
             <div class="dialog-heading"><div><p class="eyebrow">Your ledger</p><h1 id="edit-title">Edit transaction</h1></div></div>
-            <p class="transaction-editor-note">Correct the details below. Your account balances and spending totals will update when you save.</p>
+            <p class="transaction-editor-note">{% if entry.bank_transaction_id %}Imported from your bank. You can change the category or description; bank amounts, dates and balances stay unchanged.{% else %}Correct the details below. Your account balances and spending totals will update when you save.{% endif %}</p>
             {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
             <div class="entry-fields">
                 {% for field in form %}
@@ -19,11 +19,11 @@
                 {% endfor %}
             </div>
             <div class="dialog-actions">
-                <a class="button transaction-delete-button"
+                {% if not entry.bank_transaction_id %}<a class="button transaction-delete-button"
                    href="{% url 'finance:transaction-delete' entry.pk %}"
                    style="margin-right: auto;">
                     Delete transaction
-                </a>
+                </a>{% endif %}
                 <a class="button button-outline" href="{% url 'finance:transactions' %}">Cancel</a>
                 <button class="button button-gold" type="submit">Save changes</button>
             </div>

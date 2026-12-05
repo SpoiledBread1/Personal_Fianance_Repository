@@ -184,3 +184,12 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
     REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+# Append to FinanceTracker/FinanceTracker/settings.py, below the existing settings.
+# Your existing load_dotenv(BASE_DIR / ".env") and import os already handle .env.
+PLAID_ENV = os.environ.get("PLAID_ENV", "sandbox").strip().lower()
+PLAID_CLIENT_ID = os.environ.get("PLAID_CLIENT_ID", "").strip()
+PLAID_SECRET = os.environ.get("PLAID_SECRET", "").strip()
+PLAID_TOKEN_ENCRYPTION_KEY = os.environ.get("PLAID_TOKEN_ENCRYPTION_KEY", "").strip()
+PLAID_REDIRECT_URI = os.environ.get("PLAID_REDIRECT_URI", "").strip()
+

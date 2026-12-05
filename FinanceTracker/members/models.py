@@ -24,7 +24,46 @@ class AccountType(models.Model):
         return self.type_name
 
 
+class BankConnection(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="bank_connections")
+    environment = models.CharField(max_length=12)
+    item_id = models.CharField(max_length=150)
+    institution_id = models.CharField(max_length=100, blank=True)
+    institution_name = models.CharField(max_length=150, default="Linked bank")
+    access_token_encrypted = models.TextField(blank=True)
+    active = models.BooleanField(default=True)
+    cursor = models.TextField(blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    refresh_requested_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=80, blank=True)
+    sync_lease = models.CharField(max_length=32, blank=True)
+    sync_lease_until = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["environment", "item_id"], name="bank_env_item"),
+            models.UniqueConstraint(fields=["user", "environment", "institution_id"],
+                condition=~models.Q(institution_id=""), name="bank_user_env_institution"),
+        ]
+
+    def __str__(self):
+        return self.institution_name
+
+
 class Account(models.Model):
+    bank_connection = models.ForeignKey(BankConnection, null=True, blank=True, on_delete=models.SET_NULL, related_name="accounts")
+    bank_account_id = models.CharField(max_length=150, null=True, blank=True)
+    bank_mask = models.CharField(max_length=8, blank=True)
+    bank_balance_updated_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_bank_linked(self):
+        return bool(self.bank_account_id)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["bank_connection", "bank_account_id"], name="bank_connection_account")]
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="accounts"
     )
@@ -78,6 +117,14 @@ class Tag(models.Model):
 
 
 class Transaction(models.Model):
+    bank_transaction_id = models.CharField(max_length=150, null=True, blank=True, db_index=True)
+    bank_category_edited = models.BooleanField(default=False)
+    bank_description_edited = models.BooleanField(default=False)
+    is_transfer = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account", "bank_transaction_id"], name="bank_account_transaction")]
+
     class TransactionType(models.TextChoices):
         DEBIT = "debit", "Debit"
         CREDIT = "credit", "Credit"
