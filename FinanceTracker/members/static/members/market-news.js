@@ -14,7 +14,9 @@
         return item;
     };
     const money = value => value === null || value === undefined ? '—' : dollars.format(Number(value));
-    const signed = value => value === null || value === undefined ? '—' : `${Number(value) > 0 ? '+' : ''}${money(value)}`;
+    const positionMoney = (value, currency) => value == null ? '—'
+        : currency === 'USD' ? money(value) : `${currency || 'Currency unknown'} ${Number(value).toFixed(2)}`;
+    const signed = (value, currency = 'USD') => value === null || value === undefined ? '—' : `${Number(value) > 0 ? '+' : ''}${positionMoney(value, currency)}`;
     const percent = value => value === null || value === undefined ? '' : `${Number(value) > 0 ? '+' : ''}${Number(value).toFixed(2)}%`;
     function movement(element, value) {
         element.classList.remove('market-positive', 'market-negative');
@@ -24,10 +26,12 @@
     }
     function identity(entry) {
         const container = node('div', 'investment-identity');
-        const badge = node('span', 'investment-badge', entry.symbol[0]);
+        const badge = node('span', 'investment-badge', entry.symbol?.[0] || entry.name?.[0] || '•');
         badge.setAttribute('aria-hidden', 'true');
         const name = node('div');
         name.append(node('strong', '', entry.symbol), node('span', 'investment-company', entry.name));
+        if (entry.source === 'brokerage') name.append(node('span', 'investment-company', `Linked · ${entry.account_name}`));
+        if (entry.excluded) name.append(node('span', 'investment-cell-sub', entry.excluded));
         container.append(badge, name);
         return container;
     }
@@ -63,17 +67,20 @@
             const day = node('td', '', signed(quote?.stale ? null : entry.day_change));
             movement(day, quote?.stale ? null : entry.day_change);
             const editCell = node('td');
-            const edit = node('a', 'text-button', 'Edit');
-            edit.href = entry.edit_url;
-            edit.setAttribute('aria-label', `Edit ${entry.symbol}`);
-            editCell.append(edit);
-            const basis = node('td', '', entry.cost_basis ? `USD ${money(entry.cost_basis)}` : '—');
-            const returnCell = node('td', '', entry.unrealized_gain === null
-                ? '—'
-                : signed(entry.unrealized_gain));
+            if (entry.edit_url) {
+                const edit = node('a', 'text-button', 'Edit');
+                edit.href = entry.edit_url;
+                edit.setAttribute('aria-label', `Edit ${entry.symbol}`);
+                editCell.append(edit);
+            }
+            const basis = node('td', '', positionMoney(entry.cost_basis, entry.currency));
+            const returnCell = node('td', '', signed(entry.unrealized_gain, entry.currency));
             movement(returnCell, entry.unrealized_gain);
+            const value = node('td', '', positionMoney(entry.market_value, entry.currency));
+            if (entry.reported) value.append(node('span', 'investment-cell-sub', entry.reported_date
+                ? `Brokerage value · ${entry.reported_date}` : 'Brokerage value · date unavailable'));
             row.append(name, node('td', '', numbers.format(Number(entry.shares))), price, change,
-                day, basis, returnCell, node('td', '', money(entry.market_value)), editCell);
+                day, basis, returnCell, value, editCell);
             body.append(row);
         });
     }
@@ -115,6 +122,13 @@
         renderHoldings(data.holdings);
         renderWatchlist(data.watchlist);
         headlines = data.headlines;
+        if (data.owned_symbols) {
+            const filter = section.querySelector('#news-filter');
+            const selected = filter.value;
+            filter.replaceChildren(new Option('All holdings', ''));
+            data.owned_symbols.forEach(symbol => filter.add(new Option(symbol, symbol)));
+            if (data.owned_symbols.includes(selected)) filter.value = selected;
+        }
         renderNews();
         const summary = data.summary;
         section.querySelector('#portfolio-value-label').textContent = summary.stale && summary.complete ? 'Last-known portfolio value' : 'Portfolio value';

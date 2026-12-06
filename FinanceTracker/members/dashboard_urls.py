@@ -21,7 +21,7 @@ from .statement_views import statement_import
 from .recurring_views import recurring, recurring_delete, recurring_record
 from .views import signup
 
-from . import plaid_views
+from . import brokerage, plaid_views
 
 app_name = "finance"
 urlpatterns = [
@@ -39,6 +39,8 @@ urlpatterns = [
     path("budgets/", budgets, name="budgets"),
     path("balances/", balances, name="balances"),
     path("investments/", investments, name="investments"),
+    path("investments/brokerage/<int:pk>/sync/", brokerage.sync, name="brokerage-sync"),
+    path("investments/brokerage/<int:pk>/disconnect/", brokerage.disconnect, name="brokerage-disconnect"),
     path("transactions/<int:pk>/edit/", transaction_edit, name="transaction-edit"),
     path("transactions/<int:pk>/delete/", transaction_delete, name="transaction-delete"),
     path("investments/add/", holding_form, name="holding-add"),

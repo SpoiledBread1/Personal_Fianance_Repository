@@ -1,0 +1,12 @@
+{% extends 'members/section_base.html' %}
+{% block title %}Disconnect brokerage · Sable{% endblock %}
+{% block section_content %}
+<section class="panel" style="padding: 2rem; max-width: 44rem;">
+    <h2>Disconnect {{ connection.institution_name|default:"this brokerage" }}?</h2>
+    <p>This revokes Sable’s Plaid access and removes the positions imported from this connection. Your manual holdings and watchlist stay in Sable.</p>
+    <form method="post">{% csrf_token %}
+        <button class="button button-gold" type="submit">Disconnect brokerage</button>
+        <a class="button button-outline" href="{% url 'finance:investments' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

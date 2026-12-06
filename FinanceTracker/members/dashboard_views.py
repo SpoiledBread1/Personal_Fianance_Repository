@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods
 from django.core.paginator import Paginator
 
 from .forms import AccountForm, BudgetForm, TransactionForm
+from .brokerage import connections_for
 from .models import (
     Account,
     BankConnection,
@@ -633,6 +634,7 @@ def investments(request):
             "page_title": "Investments",
             "page_subtitle": "Your portfolio, watchlist, and market headlines.",
             "current_month": timezone.localdate().strftime("%B %Y"),
+            "brokerage_connections": connections_for(request.user).order_by("pk"),
             "holdings": Holding.objects.filter(user=request.user),
             "watchlist_entries": WatchlistEntry.objects.filter(user=request.user),
         },

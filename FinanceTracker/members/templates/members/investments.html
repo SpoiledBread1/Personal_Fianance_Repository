@@ -4,5 +4,23 @@
 {% block section_heading %}{% endblock %}
 {% block section_content %}
 {% include 'members/_investments.html' %}
-<script src="{% static 'members/market-news.js' %}?v=2" defer></script>
+{% if brokerage_connections %}
+<section class="panel" aria-labelledby="brokerage-connections-title" style="padding: 1.5rem;">
+    <h2 id="brokerage-connections-title">Brokerage connections</h2>
+    <p>Sync holdings checks for the latest snapshot Plaid has received. A manual USD position with the same ticker as a linked USD position stays visible but is left out of the portfolio total.</p>
+    {% for connection in brokerage_connections %}
+    <div class="bank-intro">
+        <h3>{{ connection.institution_name|default:"Linked brokerage" }}</h3>
+        <p>{% if connection.last_synced_at %}Last synced {{ connection.last_synced_at|date:"M j, Y, g:i A" }}{% else %}Holdings not synced yet{% endif %}</p>
+        <form method="post" action="{% url 'finance:brokerage-sync' connection.pk %}">
+            {% csrf_token %}
+            <button class="button button-outline" type="submit">Sync holdings</button>
+            <a class="text-button" href="{% url 'finance:bank-link' %}?kind=brokerage&amp;connection={{ connection.pk }}">Reconnect</a>
+            <a class="text-button" href="{% url 'finance:brokerage-disconnect' connection.pk %}">Disconnect</a>
+        </form>
+    </div>
+    {% endfor %}
+</section>
+{% endif %}
+<script src="{% static 'members/market-news.js' %}?v=3" defer></script>
 {% endblock %}

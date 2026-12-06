@@ -14,8 +14,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_POST
 
+from . import brokerage
 from . import plaid_client as api
-from .models import BankConnection
+from .models import BankConnection, BrokerageConnection
 from .plaid_service import RECONNECT_ERRORS, sync_connection
 
 SESSION_KEY = "sable_bank_link"
@@ -87,9 +88,16 @@ def _bank(request, pk):
 @login_required
 @never_cache
 def link_page(request):
-    connection = _bank(request, request.GET["connection"]) if request.GET.get("connection", "").isdigit() else None
+    attempt = request.session.get(SESSION_KEY, {})
+    resuming = "oauth_state_id" in request.GET
+    is_brokerage = (attempt.get("kind") == "brokerage") if resuming else request.GET.get("kind") == "brokerage"
+    model_lookup = brokerage.connections_for(request.user) if is_brokerage else BankConnection.objects.filter(user=request.user)
+    connection_id = request.GET.get("connection", "")
+    connection = get_object_or_404(model_lookup, pk=connection_id) if connection_id.isascii() and connection_id.isdigit() and len(connection_id) <= 18 else None
     return render(request, "members/bank_link.html", {
-        "page_title": "Link a bank", "page_subtitle": "Bring your balances and transactions into Sable.",
+        "page_title": "Connect a brokerage" if is_brokerage else "Link a bank",
+        "page_subtitle": "Import your investment positions into Sable." if is_brokerage else "Bring your balances and transactions into Sable.",
+        "is_brokerage": is_brokerage,
         "current_month": timezone.localdate().strftime("%B %Y"),
         "bank_ready": api.configured(), "bank_sandbox": getattr(settings, "PLAID_ENV", "sandbox") == "sandbox",
         "connection": connection,
@@ -105,13 +113,21 @@ def link_token(request):
         body = _body(request)
         previous = request.session.get(SESSION_KEY, {})
         if body.get("resume"):
-            if previous.get("user") != request.user.pk or previous.get("expires", 0) < timezone.now().timestamp():
+            if (previous.get("user") != request.user.pk or previous.get("expires", 0) < timezone.now().timestamp()
+                    or previous.get("environment") != api.environment()):
                 raise api.BankError("SESSION_EXPIRED")
             return JsonResponse({"link_token": previous["link_token"]})
         if not api.configured():
             raise api.BankError("CONFIGURATION")
-        connection = _bank(request, body["connection"]) if body.get("connection") else None
-        if connection and (not connection.active or connection.environment != api.environment()):
+        is_brokerage = body.get("kind") == "brokerage"
+        connection_id = body.get("connection")
+        connection = None
+        if connection_id:
+            if is_brokerage:
+                connection = get_object_or_404(brokerage.connections_for(request.user), pk=connection_id)
+            else:
+                connection = _bank(request, connection_id)
+        if connection and (not getattr(connection, "active", True) or connection.environment != api.environment()):
             raise api.BankError("INACTIVE_CONNECTION")
         payload = {
             "client_name": "Sable", "language": "en", "country_codes": ["US"],
@@ -119,6 +135,8 @@ def link_token(request):
         }
         if connection:
             payload["access_token"] = api.decrypt_token(connection.access_token_encrypted)
+        elif is_brokerage:
+            payload["products"] = ["investments"]
         else:
             payload.update({
                 "products": ["transactions"],
@@ -133,6 +151,7 @@ def link_token(request):
         request.session[SESSION_KEY] = {
             "link_token": result["link_token"], "user": request.user.pk,
             "connection": connection.pk if connection else None,
+            "kind": "brokerage" if is_brokerage else "bank",
             "environment": api.environment(), "expires": (timezone.now() + timedelta(minutes=30)).timestamp(),
         }
         return JsonResponse({"link_token": result["link_token"]})
@@ -164,8 +183,12 @@ def exchange(request):
         if (attempt.get("user") != request.user.pk or attempt.get("expires", 0) < timezone.now().timestamp()
                 or attempt.get("environment") != api.environment()):
             raise api.BankError("SESSION_EXPIRED")
+        is_brokerage = attempt.get("kind") == "brokerage"
+        connection_model = BrokerageConnection if is_brokerage else BankConnection
         if attempt.get("connection"):
-            connection = _bank(request, attempt["connection"])
+            connection = get_object_or_404(
+                connection_model, pk=attempt["connection"], user=request.user, environment=api.environment(),
+            )
         else:
             public_token = body.get("public_token")
             if not isinstance(public_token, str) or not public_token or len(public_token) > 500:
@@ -177,15 +200,23 @@ def exchange(request):
             result = api.call("/item/public_token/exchange", {"public_token": public_token})
             token, item_id = result["access_token"], result["item_id"]
             # Save immediately: a retry of the page must not require exchanging a single-use token again.
-            connection = BankConnection.objects.filter(environment=api.environment(), item_id=item_id).first()
-            if connection and connection.user_id != request.user.pk:
+            sibling_model = BankConnection if is_brokerage else BrokerageConnection
+            if sibling_model.objects.filter(environment=api.environment(), item_id=item_id).exists():
                 raise api.BankError("OWNERSHIP")
-            if connection is None:
-                connection = BankConnection.objects.create(
-                    user=request.user, environment=api.environment(), item_id=item_id,
-                    access_token_encrypted=api.encrypt_token(token),
-                )
+            connection, _ = connection_model.objects.get_or_create(
+                environment=api.environment(), item_id=item_id,
+                defaults={"user": request.user, "access_token_encrypted": api.encrypt_token(token)},
+            )
+            if connection.user_id != request.user.pk:
+                raise api.BankError("OWNERSHIP")
         request.session.pop(SESSION_KEY, None)
+        if is_brokerage:
+            try:
+                count = brokerage.sync_holdings(connection)
+                messages.success(request, f"Brokerage connected. Imported {count} positions.")
+            except api.BankError as error:
+                messages.warning(request, "Your brokerage connection is saved. " + brokerage.explanation(error))
+            return JsonResponse({"redirect": reverse("finance:investments")})
         try:
             count = sync_connection(connection)
             messages.success(request, f"Bank connected. Imported {count} posted transactions. Initial bank history may take a few minutes; press Sync again shortly.")

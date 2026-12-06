@@ -5,6 +5,8 @@
     const button = document.getElementById("bank-link-start");
     const status = document.getElementById("bank-link-status");
     const csrf = document.querySelector("#bank-link-csrf input[name=csrfmiddlewaretoken]").value;
+    const brokerage = root.dataset.kind === "brokerage";
+    const institution = brokerage ? "brokerage" : "bank";
     let handler;
     let completed = false;
     let retryToken = null;
@@ -27,7 +29,7 @@
     }
 
     async function save(publicToken) {
-        status.textContent = "Saving your bank connection…";
+        status.textContent = `Saving your ${institution} connection…`;
         for (let attempt = 0; attempt < 5; attempt += 1) {
             try {
                 const result = await post(root.dataset.exchangeUrl, {public_token: publicToken});
@@ -49,7 +51,7 @@
             }
             if (!window.Plaid) throw new Error("Plaid could not load. Check your connection or content blocker, then reload.");
             status.textContent = "Opening Plaid…";
-            const result = await post(root.dataset.tokenUrl, {connection: root.dataset.connection || null, resume});
+            const result = await post(root.dataset.tokenUrl, {connection: root.dataset.connection || null, kind: root.dataset.kind || "bank", resume});
             const options = {
                 token: result.link_token,
                 onSuccess: async (publicToken) => {
@@ -60,7 +62,7 @@
                 },
                 onExit: (error) => {
                     if (completed) return;
-                    status.textContent = error ? "Plaid could not finish linking this bank. You can try again." : "Bank linking closed. Nothing new was imported.";
+                    status.textContent = error ? `Plaid could not finish linking this ${institution}. You can try again.` : "Link closed. Nothing new was imported.";
                     button.disabled = false;
                     if (handler) handler.destroy();
                 },

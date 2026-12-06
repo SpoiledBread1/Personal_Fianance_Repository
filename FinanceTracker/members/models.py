@@ -275,3 +275,41 @@ class NetWorthSnapshot(models.Model):
                 name="snapshot_user_date_currency",
             )
         ]
+
+
+class BrokerageConnection(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    environment = models.CharField(max_length=12)
+    item_id = models.CharField(max_length=150)
+    institution_id = models.CharField(max_length=100, blank=True)
+    institution_name = models.CharField(max_length=150, blank=True)
+    access_token_encrypted = models.TextField()
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["environment", "item_id"], name="brokerage_env_item"),
+            models.UniqueConstraint(fields=["user", "environment", "institution_id"],
+                                    condition=~models.Q(institution_id=""), name="brokerage_user_institution"),
+        ]
+
+
+class BrokeragePosition(models.Model):
+    connection = models.ForeignKey(BrokerageConnection, on_delete=models.CASCADE, related_name="positions")
+    account_id = models.CharField(max_length=150)
+    security_id = models.CharField(max_length=150)
+    account_name = models.CharField(max_length=160)
+    name = models.CharField(max_length=160)
+    symbol = models.CharField(max_length=30, blank=True)
+    quote_symbol = models.CharField(max_length=15, blank=True)
+    currency = models.CharField(max_length=3, blank=True)
+    shares = models.DecimalField(max_digits=24, decimal_places=10)
+    reported_value = models.DecimalField(max_digits=24, decimal_places=6, null=True)
+    reported_date = models.DateField(null=True)
+    cost_basis = models.DecimalField(max_digits=24, decimal_places=6, null=True)
+
+    class Meta:
+        ordering = ["account_name", "symbol", "name", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "account_id", "security_id"], name="brokerage_position_key"),
+        ]
