@@ -7,6 +7,7 @@ from .account_views import (
     login_verify,
 )
 from .dashboard_views import (
+    account_remove,
     balances,
     budgets,
     dashboard,
@@ -38,6 +39,7 @@ urlpatterns = [
     path("recurring/<int:pk>/remove/", recurring_delete, name="recurring-delete"),
     path("budgets/", budgets, name="budgets"),
     path("balances/", balances, name="balances"),
+    path("balances/<int:pk>/remove/", account_remove, name="account-remove"),
     path("investments/", investments, name="investments"),
     path("investments/brokerage/<int:pk>/sync/", brokerage.sync, name="brokerage-sync"),
     path("investments/brokerage/<int:pk>/disconnect/", brokerage.disconnect, name="brokerage-disconnect"),

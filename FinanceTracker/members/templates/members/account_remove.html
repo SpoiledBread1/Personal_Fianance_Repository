@@ -1,0 +1,14 @@
+{% extends 'members/section_base.html' %}
+{% block title %}Remove account · Sable{% endblock %}
+{% block section_content %}
+<section class="panel overview-panel account-remove-panel">
+    <h2>{{ account_to_remove.account_name }}</h2>
+    <p>Removing this account permanently deletes its saved balance{% if transaction_count %}, {{ transaction_count }} transaction{{ transaction_count|pluralize }}{% endif %}{% if reminder_count %}, and {{ reminder_count }} recurring reminder{{ reminder_count|pluralize }}{% endif %} from Sable. Past net worth snapshots stay as recorded.</p>
+    <p>This does not close an account at your bank.</p>
+    <form method="post" class="overview-controls">
+        {% csrf_token %}
+        <a class="button button-outline" href="{% url 'finance:balances' %}">Keep account</a>
+        <button class="button button-gold" type="submit">Remove account from Sable</button>
+    </form>
+</section>
+{% endblock %}

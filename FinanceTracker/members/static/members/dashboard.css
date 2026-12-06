@@ -559,3 +559,58 @@ progress::-moz-progress-bar { background: #c9ad74; border-radius: 6px; }
     .metrics-panel { flex-direction: column; }
     .metrics-panel .metric+.metric { border-top: 1px solid var(--line); }
 }
+
+/* The overview gives the balance and recent activity the first screen. */
+.overview-main { display: grid; gap: 16px; align-content: start; }
+.overview-heading, .overview-controls, .overview-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.overview-heading, .overview-strip { justify-content: space-between; }
+.overview-heading h1 { font: 400 clamp(2rem, 4vw, 3rem)/1.1 var(--serif); margin: 0; }
+.overview-period { display: flex; align-items: center; gap: 6px; }
+.overview-period input { color: inherit; background: #191f20; color-scheme: dark; border: 1px solid var(--line); border-radius: 6px; padding: 9px; min-width: 0; font: inherit; }
+.overview-metrics, .overview-activity { display: grid; gap: 14px; }
+.overview-metrics { grid-template-columns: 1.25fr 1fr 1fr; }
+.overview-activity { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); }
+.overview-metric, .overview-panel, .overview-strip { padding: 16px clamp(14px, 2vw, 24px); min-width: 0; }
+.overview-cash { border-color: #675a40; background: linear-gradient(125deg, #272820, #171d1d 80%); }
+.overview-metric .eyebrow { font-family: var(--sans); margin: 0 0 6px; }
+.overview-cash .eyebrow { color: var(--gold-light); }
+.overview-number { margin: 0; font: 400 clamp(1.25rem, 2.4vw, 2.45rem)/1.2 var(--serif); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.overview-metric .small-label { margin-top: 5px; }
+.overview-panel .panel-heading { margin-bottom: 8px; }
+.overview-activity .transaction-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 9px 0; }
+.overview-activity .transaction-summary a { color: inherit; text-decoration: none; }
+.overview-activity .transaction-summary a:hover { text-decoration: underline; }
+.overview-activity .transaction-summary { min-width: 0; overflow-wrap: anywhere; }
+.overview-activity .transaction-amount { white-space: nowrap; }
+.overview-spending { padding: 0; margin: 0; list-style: none; }
+.overview-spending + .overview-spending { margin-top: 14px; }
+.overview-spending li { margin: 8px 0 0; }
+.overview-spending li div { display: flex; justify-content: space-between; gap: 8px; }
+.overview-spending progress { width: 100%; height: 6px; accent-color: var(--gold); vertical-align: middle; }
+.overview-strip h2 { font: 400 1.25rem var(--serif); margin: 0 0 4px; }
+.overview-strip p { margin: 0; }
+.sidebar-tools summary { cursor: pointer; }
+.sidebar-tools summary::after { content: "+"; margin-left: auto; }
+.sidebar-tools[open] summary::after { content: "−"; }
+.sidebar-tools > a.nav-link { padding-left: 34px; }
+.workspace-options > summary { color: var(--gold-light); cursor: pointer; font-weight: 600; }
+.workspace-options[open] > .overview-controls, .workspace-options[open] > .bank-actions { margin-top: 10px; }
+.account-options { padding: 16px 20px; }
+.account-options .snapshot-card { margin-top: 12px; }
+.account-last-activity { grid-column: 2; }
+.account-row-action { grid-column: 3; text-align: right; }
+.account-remove-panel { max-width: 42rem; }
+.account-remove-panel p { margin: 10px 0; }
+@media (max-width: 900px) {
+    .overview-activity { grid-template-columns: 1fr; }
+    .sidebar nav { flex-wrap: wrap; overflow: visible; }
+    .sidebar-tools[open] { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; }
+}
+@media (max-width: 520px) {
+    .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .overview-cash { grid-column: 1 / -1; }
+    .account-detail-row { grid-template-columns: 38px minmax(0, 1fr); }
+    .account-row-action { grid-column: 2; }
+    .overview-activity .transaction-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .overview-activity .transaction-row .icon-tile { display: none; }
+}

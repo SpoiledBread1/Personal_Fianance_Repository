@@ -223,7 +223,7 @@ class PlaidIntegrationTests(TestCase):
     def test_bank_ui_renders_without_access_tokens(self):
         response = self.client.get(reverse("finance:balances"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Link bank")
+        self.assertContains(response, "Connect a bank")
         self.assertNotContains(response, self.bank.access_token_encrypted)
         self.assertNotContains(response, "test-bank-access")
         response = self.client.get(reverse("finance:bank-link"))
@@ -290,11 +290,30 @@ class PlaidIntegrationTests(TestCase):
         self.assertFalse(BankConnection.objects.filter(item_id="duplicate-item").exists())
         self.assertFalse(Transaction.objects.exists())
 
-    def test_credit_card_dashboard_shows_debt_owed_as_positive(self):
+    def test_cash_excludes_card_debt_but_accounts_keeps_the_balance(self):
         self.sync(page(), accounts=[account_row(kind="credit", subtype="credit card", balance="200.00")])
-        response = self.client.get(reverse("finance:dashboard"))
-        self.assertEqual(response.context["credit_card_balance"], Decimal("200.00"))
-        self.assertEqual(response.context["available_cash"], Decimal("-200.00"))
+        overview = self.client.get(reverse("finance:dashboard"))
+        self.assertEqual(overview.context["available_cash"], 0)
+        accounts = self.client.get(reverse("finance:balances"))
+        self.assertEqual(list(accounts.context["currency_totals"])[0]["total"], Decimal("-200.00"))
+
+    def test_signup_link_resumes_and_returns_to_overview(self):
+        receipt = {"link_sessions": [{"on_success": {"public_token": "public-test"}}]}
+        with patch.object(api, "call", side_effect=[
+            {"link_token": "link-test"}, receipt,
+            {"access_token": "new-private-token", "item_id": "first-link"},
+            {"item": {"institution_id": "ins-onboarding"}},
+            {"institution": {"name": "Test institution"}},
+            {"accounts": [account_row()]}, page([row()]),
+        ]) as call:
+            token = self.client.post(reverse("finance:bank-token"), data='{"onboarding":true}', content_type="application/json")
+            self.assertEqual(token.status_code, 200)
+            self.assertNotIn("onboarding", call.call_args.args[1])
+            resumed = self.client.get(reverse("finance:bank-link") + "?oauth_state_id=abc")
+            self.assertContains(resumed, "Skip for now")
+            response = self.client.post(reverse("finance:bank-exchange"), data='{"public_token":"public-test"}', content_type="application/json")
+        self.assertEqual(response.json()["redirect"], reverse("finance:dashboard"))
+        self.assertTrue(Account.objects.filter(user=self.user, bank_connection__item_id="first-link").exists())
 
     def test_transfers_do_not_inflate_dashboard_spending(self):
         today = timezone.localdate().isoformat()

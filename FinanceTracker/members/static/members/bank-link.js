@@ -51,7 +51,7 @@
             }
             if (!window.Plaid) throw new Error("Plaid could not load. Check your connection or content blocker, then reload.");
             status.textContent = "Opening Plaid…";
-            const result = await post(root.dataset.tokenUrl, {connection: root.dataset.connection || null, kind: root.dataset.kind || "bank", resume});
+            const result = await post(root.dataset.tokenUrl, {connection: root.dataset.connection || null, kind: root.dataset.kind || "bank", onboarding: root.dataset.onboarding === "1", resume});
             const options = {
                 token: result.link_token,
                 onSuccess: async (publicToken) => {

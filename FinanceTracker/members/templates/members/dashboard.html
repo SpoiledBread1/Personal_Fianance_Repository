@@ -5,90 +5,91 @@
 {% block layout %}
 {% include 'members/_sidebar.html' %}
 <div class="dashboard-shell">
-    <header class="dashboard-topbar">
-        <p class="breadcrumb">Personal finance <span>/</span> Overview</p>
-        <div class="topbar-details"><span class="sample-month">{{ current_month }}</span><span class="avatar" title="{{ user.first_name|default:'Your account' }}">{{ user.first_name|default:'S'|slice:':1'|upper }}</span></div>
-    </header>
-    <main id="main-content" class="dashboard-main">
-        <section id="overview" class="dashboard-heading" aria-labelledby="dashboard-title">
-            <div><h1 id="dashboard-title">Welcome back{% if user.first_name %}, {{ user.first_name }}{% endif %}.</h1><p>A clearer view of your money.</p></div>
-            <div class="planned-action"><button class="button button-outline" type="button" data-open-dialog="transaction-dialog"><span aria-hidden="true">+</span> Add transaction</button><button class="button button-gold" type="button" data-open-dialog="budget-dialog"><svg class="icon" aria-hidden="true"><use href="#icon-budget"/></svg> Set up budget</button></div>
-        </section>
-        {% if messages %}<div class="dashboard-messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
-        <div class="overview-grid">
-            <section class="panel cash-panel" aria-labelledby="cash-title">
-                <div class="cash-copy"><span class="cash-orbit cash-orbit-one" aria-hidden="true"></span><span class="cash-orbit cash-orbit-two" aria-hidden="true"></span><p class="eyebrow" id="cash-title">Available cash</p><p class="cash-caption">Across {{ accounts|length }} account{{ accounts|length|pluralize }}</p><div class="cash-total-list">{% for total in cash_totals %}<p class="cash-amount"><span class="cash-currency">{{ total.currency }}</span>{{ total.total|floatformat:2 }}</p>{% empty %}<p class="cash-amount"><span class="cash-currency">USD</span>0.00</p>{% endfor %}</div><p class="cash-footnote">Your accounts at a glance.</p></div>
-                <div class="cash-chart"><div class="accounts-heading"><figcaption>Your accounts <span>{{ accounts|length }} total</span></figcaption><button class="text-button" type="button" data-open-dialog="account-dialog">+ Add account</button></div>{% for account in accounts %}<div class="cash-account-row"><span class="cash-account-marker" aria-hidden="true"></span><span class="cash-account-name">{{ account.account_name }}<small>{{ account.account_type.type_name }}</small></span><strong class="budget-amount">{{ account.currency }} {{ account.current_balance|floatformat:2 }}</strong></div>{% empty %}<p class="empty-state">Add an account to see balances here.</p>{% endfor %}<a class="cash-details-link" href="{% url 'finance:balances' %}">View all accounts <span aria-hidden="true">→</span></a></div>
-            </section>
-            <section class="panel metrics-panel" aria-label="Monthly summary">
-                <div class="metric"><p class="eyebrow">Monthly spending</p>{% for total in monthly_spending_totals %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg>{{ total.currency }} {{ total.total|floatformat:2 }}</p>{% empty %}<p class="metric-value">—</p>{% endfor %}{% for comparison in month_comparison %}<p class="small-label">{{ comparison.currency }} vs same period last month: {% if comparison.has_prior_spending %}{% if comparison.spending_change_percent > 0 %}+{% endif %}{{ comparison.spending_change_percent }}%{% else %}no prior spending{% endif %}</p>{% endfor %}</div>
-                <div class="metric"><p class="eyebrow">Monthly income</p>{% for comparison in month_comparison %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-income"/></svg>{{ comparison.currency }} {{ comparison.current_income|floatformat:2 }}</p><p class="small-label">Net cash flow: {{ comparison.currency }} {{ comparison.current_net_flow|floatformat:2 }}</p>{% empty %}<p class="metric-value">—</p>{% endfor %}</div>
-                <div class="metric"><p class="eyebrow">Budget remaining</p>{% for total in budget_remaining_totals %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-budget"/></svg>{{ total.currency }} {{ total.total|floatformat:2 }}</p>{% empty %}<p class="metric-value">—</p>{% endfor %}</div>
-                <div class="metric"><p class="eyebrow">Credit card balance</p>{% for total in credit_card_balances %}<p class="metric-value"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg>{{ total.currency }} {{ total.total|floatformat:2 }}</p>{% empty %}<p class="metric-value">No card accounts</p>{% endfor %}</div>
-            </section>
-            <section class="panel spending-panel" aria-labelledby="spending-chart-title">
-                <div class="panel-heading"><div><h2 id="spending-chart-title">Spending breakdown</h2><p class="small-label">{{ current_month }} · by currency</p></div></div>
-                {% for chart in spending_charts %}
-                    <svg class="spending-pie" viewBox="0 0 200 200" role="img" aria-label="Monthly spending by category">
-                        {% for segment in chart.segments %}<path d="{{ segment.path }}" fill="{{ segment.color }}" stroke="#151a1c" stroke-width="2"><title>{{ segment.name }}: {{ chart.currency }} {{ segment.amount|floatformat:2 }} ({{ segment.percent }}%)</title></path>{% endfor %}
-                    </svg>
-                    <p class="small-label">{{ chart.currency }} total: {{ chart.currency }} {{ chart.total|floatformat:2 }}</p>
-                    <ul class="spending-legend">{% for segment in chart.segments %}<li><span class="legend-swatch" style="--segment-color: {{ segment.color }}"></span><span>{{ segment.name }}</span><strong>{{ chart.currency }} {{ segment.amount|floatformat:2 }}</strong></li>{% endfor %}</ul>
-                {% empty %}
-                    <p class="empty-state spending-empty">No spending recorded this month.</p>
-                {% endfor %}
-            </section>
-        </div>
-        <div class="details-grid">
-            <section class="panel transactions-panel" id="transactions" aria-labelledby="transactions-title">
-                <div class="panel-heading"><div><h2 id="transactions-title">Transactions</h2><span class="small-label">{{ transaction_page.paginator.count }} total</span></div><a class="text-button" href="{% url 'finance:transactions' %}">View all →</a></div>
-                <div class="transaction-list">{% for transaction in transactions %}
-                    <div class="transaction-row">
-                        <span class="icon-tile compact-icon {% if transaction.transaction_type == 'credit' %}income{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% if transaction.transaction_type == 'credit' %}#icon-income{% elif transaction.category.category_name == 'Groceries' %}#icon-cart{% elif transaction.category.category_name == 'Dining' %}#icon-coffee{% elif transaction.category.category_name == 'Transport' %}#icon-fuel{% else %}#icon-ledger{% endif %}"/></svg></span>
-                        <div class="transaction-summary"><strong>{% if transaction.description %}{{ transaction.description }}{% elif transaction.payee %}{{ transaction.payee.payee_name }}{% else %}Transaction{% endif %}</strong><span>{{ transaction.category.category_name|default:'Uncategorized' }} · {{ transaction.transaction_date|date:'M j' }}</span></div>
-                        <strong class="transaction-amount {% if transaction.transaction_type == 'credit' %}income{% endif %}">{% if transaction.transaction_type == 'credit' %}+{% else %}-{% endif %}{{ transaction.account.currency }} {{ transaction.amount|floatformat:2 }}</strong>
-                        <div class="transaction-row-actions">
-                            <a href="{% url 'finance:transaction-edit' transaction.pk %}" aria-label="Edit transaction: {{ transaction.description|default:'Transaction' }}">Edit</a>
-                        </div>
-                    </div>
-                {% empty %}<p class="empty-state">No transactions to display.</p>{% endfor %}</div>
-                {% if transaction_page.has_other_pages %}
-                <nav class="transaction-pagination" aria-label="Transaction pages">
-                    {% if transaction_page.has_previous %}<a class="text-button" href="?page={{ transaction_page.previous_page_number }}#transactions">← Newer</a>{% endif %}
-                    <span>Page {{ transaction_page.number }} of {{ transaction_page.paginator.num_pages }}</span>
-                    {% if transaction_page.has_next %}<a class="text-button" href="?page={{ transaction_page.next_page_number }}#transactions">Older →</a>{% endif %}
-                </nav>
+    <main id="main-content" class="dashboard-main overview-main">
+        <header id="overview" class="overview-heading">
+            <h1 id="dashboard-title">Overview</h1>
+            <div class="overview-controls">
+                <form method="get" class="overview-period">
+                    <label class="sr-only" for="overview-month">Spending month</label>
+                    <input id="overview-month" type="month" name="month" value="{{ selected_month }}" max="{{ latest_month }}">
+                    <button class="button button-outline" type="submit">Apply</button>
+                </form>
+                {% if has_bank_connection %}
+                <a class="button button-outline" href="{% url 'finance:balances' %}">Manage accounts</a>
+                {% else %}
+                <a class="button button-gold" href="{% url 'finance:bank-link' %}">Connect a bank</a>
                 {% endif %}
+            </div>
+        </header>
+        {% if messages %}<div class="dashboard-messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+        <div class="overview-metrics">
+            <section class="panel overview-metric overview-cash" aria-labelledby="cash-title">
+                <h2 id="cash-title" class="eyebrow">Cash balance</h2>
+                {% for row in cash_totals %}<p class="overview-number">{{ row.currency }} {{ row.total|floatformat:2 }}</p>
+                {% empty %}<p class="overview-number">—</p>{% endfor %}
+                <p class="small-label">Latest recorded · Checking, savings, and cash</p>
             </section>
-            <section class="panel budgets-panel" id="budgets" aria-labelledby="budgets-title">
-                <div class="panel-heading"><div><h2 id="budgets-title">Budgets</h2><span class="small-label">{{ current_month }}</span></div><a class="text-button" href="{% url 'finance:budgets' %}">View all →</a></div>
-                <div class="budget-list">{% for budget in budgets %}<div class="budget-row">
-                    <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="{% if budget.name == 'Groceries' %}#icon-cart{% elif budget.name == 'Dining out' %}#icon-coffee{% else %}#icon-fuel{% endif %}"/></svg></span>
-                    <div class="budget-content"><div class="budget-label"><span>{{ budget.name }}</span><span class="budget-amount"><strong>{{ budget.currency }} {{ budget.spent }}</strong><span> / {{ budget.currency }} {{ budget.limit }}</span></span></div><progress value="{{ budget.spent }}" max="{{ budget.limit }}" aria-label="{{ budget.name }} spending">{{ budget.percent }}%</progress><div class="budget-meta"><span>{{ budget.currency }} {{ budget.remaining }} remaining</span><span>{{ budget.percent }}%</span></div></div>
-                </div>{% empty %}<p class="empty-state">No budgets to display.</p>{% endfor %}</div>
+            <section class="panel overview-metric" aria-labelledby="overview-spent">
+                <h2 id="overview-spent" class="eyebrow">Spent</h2>
+                {% for row in monthly_totals %}<p class="overview-number">{{ row.currency }} {{ row.spent|floatformat:2 }}</p>
+                {% empty %}<p class="overview-number">—</p>{% endfor %}
+                <p class="small-label">{{ current_month }}</p>
             </section>
-            <section class="panel budgets-panel" aria-labelledby="recurring-title">
-                <div class="panel-heading"><div><h2 id="recurring-title">Upcoming recurring</h2><span class="small-label">Due soon or overdue</span></div><a class="text-button" href="{% url 'finance:recurring' %}">Manage →</a></div>
-                <div class="budget-list">{% for entry in upcoming_recurring %}<div class="budget-row"><strong>{{ entry.description }}</strong><div class="budget-meta"><span>{{ entry.account.currency }} {{ entry.amount|floatformat:2 }} · {{ entry.get_transaction_type_display }}</span><span>{{ entry.next_date|date:'M j' }}</span></div></div>{% empty %}<p class="empty-state">No recurring reminders due in the next 31 days.</p>{% endfor %}</div>
+            <section class="panel overview-metric" aria-labelledby="overview-income">
+                <h2 id="overview-income" class="eyebrow">Income</h2>
+                {% for row in monthly_totals %}<p class="overview-number">{{ row.currency }} {{ row.income|floatformat:2 }}</p>
+                {% empty %}<p class="overview-number">—</p>{% endfor %}
+                <p class="small-label">{{ current_month }}</p>
             </section>
         </div>
-        <section class="panel investment-preview" id="stocks-news" aria-labelledby="investment-preview-title">
-            <div class="investment-preview-heading">
-                <div><p class="eyebrow gold">Invest in your future</p><h2 id="investment-preview-title">Your investments</h2><p>A focused view of the stocks and funds you follow.</p></div>
-                <a class="button button-gold" href="{% url 'finance:investments' %}">Open investments <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
+        <div class="overview-activity">
+            <section class="panel overview-panel" id="transactions" aria-labelledby="transactions-title">
+                <div class="panel-heading"><h2 id="transactions-title">Recent activity</h2><a class="text-button" href="{% url 'finance:transactions' %}">View all →</a></div>
+                <div class="transaction-list">
+                    {% for entry in transactions %}
+                    <div class="transaction-row">
+                        <span class="icon-tile compact-icon {% if entry.transaction_type == 'credit' %}income{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% if entry.transaction_type == 'credit' %}#icon-income{% else %}#icon-ledger{% endif %}"/></svg></span>
+                        <div class="transaction-summary">
+                            <a href="{% url 'finance:transaction-edit' entry.pk %}"><strong>{% firstof entry.description entry.payee.payee_name 'Transaction' %}</strong></a>
+                            <span>{% if entry.is_transfer %}Transfer{% else %}{{ entry.category.category_name|default:'Uncategorized' }}{% endif %} · {{ entry.transaction_date|date:'M j' }}</span>
+                        </div>
+                        <strong class="transaction-amount {% if entry.transaction_type == 'credit' %}income{% endif %}">{% if entry.transaction_type == 'credit' %}+{% else %}−{% endif %}{{ entry.account.currency }} {{ entry.amount|floatformat:2 }}</strong>
+                    </div>
+                    {% empty %}<p class="empty-state">No transactions to display.</p>{% endfor %}
+                </div>
+            </section>
+            <section class="panel overview-panel" aria-labelledby="spending-title">
+                <div class="panel-heading"><div><h2 id="spending-title">Spending breakdown</h2><p class="small-label">{{ current_month }} · Top categories</p></div></div>
+                {% for chart in spending_charts %}
+                <ul class="overview-spending" aria-label="Spending categories in {{ chart.currency }}">
+                    {% for segment in chart.segments %}
+                    <li>
+                        <div><span>{{ segment.name }}</span><strong>{{ chart.currency }} {{ segment.amount|floatformat:2 }}</strong></div>
+                        <progress value="{{ segment.percent }}" max="100" aria-label="{{ segment.name }} share of {{ chart.currency }} spending">{{ segment.percent }}%</progress>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% empty %}<p class="empty-state">{% if selected_month == latest_month %}No spending recorded this month.{% else %}No spending recorded for {{ current_month }}.{% endif %}</p>{% endfor %}
+            </section>
+        </div>
+        {% if next_bill %}
+        <section class="panel overview-strip" aria-labelledby="due-next">
+            <div><h2 id="due-next">Due next</h2><p>{{ next_bill.description }} · {{ next_bill.next_date|date:'M j' }} · {{ next_bill.account.currency }} {{ next_bill.amount|floatformat:2 }}</p></div>
+            <a class="text-button" href="{% url 'finance:recurring' %}">Manage →</a>
+        </section>
+        {% endif %}
+        <section class="panel overview-strip" id="stocks-news" aria-labelledby="overview-investments"
+                 {% if holding_count %}data-portfolio-summary="{% url 'finance:market-data' %}?summary=1"{% endif %}>
+            <div>
+                <h2 id="overview-investments">Investments</h2>
+                <p data-portfolio-value>{% if holding_count %}{{ holding_count }} position{{ holding_count|pluralize }}{% else %}Track your holdings and watchlist.{% endif %}</p>
+                <p class="small-label" data-portfolio-movement hidden></p>
             </div>
-            <div class="investment-preview-stats">
-                <article><span class="investment-preview-icon"><svg class="icon" aria-hidden="true"><use href="#icon-market"/></svg></span><strong>{{ holdings|length }}</strong><span>portfolio holding{{ holdings|length|pluralize }}</span></article>
-                <article><span class="investment-preview-icon"><svg class="icon" aria-hidden="true"><use href="#icon-eye"/></svg></span><strong>{{ watchlist_entries|length }}</strong><span>symbol{{ watchlist_entries|length|pluralize }} on your watchlist</span></article>
-            </div>
-            <div class="investment-preview-list">
-                {% for holding in holding_preview %}<div class="investment-preview-row"><span class="investment-preview-symbol">{{ holding.symbol|slice:':1' }}</span><span><strong>{{ holding.symbol }}</strong><small>{{ holding.name }}</small></span><span class="investment-preview-shares">{{ holding.shares|floatformat:'-6' }} shares</span></div>
-                {% empty %}<p class="empty-state">Your portfolio is ready when you are. Add a holding or follow a symbol from the investments page.</p>{% endfor %}
-            </div>
+            <a class="text-button" href="{% url 'finance:investments' %}">View investments →</a>
         </section>
     </main>
-    <footer class="dashboard-footer"><span>Your private financial overview.</span><span>Discipline today. Options tomorrow.</span></footer>
 </div>
+{% if holding_count %}<script src="{% static 'members/overview.js' %}" defer></script>{% endif %}
 <dialog class="entry-dialog" id="transaction-dialog" aria-labelledby="transaction-dialog-title" {% if open_dialog == 'transaction-dialog' %}data-reopen{% endif %}>
     <form method="post" action="{% url 'finance:dashboard' %}" class="entry-form">
         {% csrf_token %}<input type="hidden" name="action" value="transaction">

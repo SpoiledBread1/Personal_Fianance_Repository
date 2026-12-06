@@ -24,7 +24,8 @@ def _money(value):
 @require_GET
 def market_data(request):
     holdings = list(Holding.objects.filter(user=request.user))
-    watchlist = list(WatchlistEntry.objects.filter(user=request.user))
+    summary_only = request.GET.get("summary") == "1"
+    watchlist = [] if summary_only else list(WatchlistEntry.objects.filter(user=request.user))
     positions = list(positions_for(request.user))
     owned = list(dict.fromkeys(
         [entry.symbol for entry in holdings] + [entry.quote_symbol for entry in positions if entry.quote_symbol]
@@ -33,7 +34,7 @@ def market_data(request):
     symbols = list(dict.fromkeys(owned + [entry.symbol for entry in watchlist]))
     configured = bool(getattr(settings, "FINNHUB_API_KEY", ""))
     if configured:
-        quotes, headlines, errors = load_market_content(symbols, owned)
+        quotes, headlines, errors = load_market_content(symbols, [] if summary_only else owned)
     else:
         quotes, headlines, errors = {}, [], ["Automatic prices and news are not available yet."]
 
@@ -86,20 +87,26 @@ def market_data(request):
         errors.append("The USD portfolio total is unavailable until every included position has a quote or a reported value.")
     previous_value = market_total - day_total
     display_day = complete and fresh and session_consistent and (included_count or not rows)
+    summary = {
+        "count": len(rows), "market_value": _money(market_total) if complete and (included_count or not rows) else None,
+        "day_change": _money(day_total) if display_day else None,
+        "day_change_percent": _money(day_total / previous_value * 100) if display_day and previous_value > 0 else None,
+        "cost_basis": _money(cost_basis_total) if basis_complete and included_count else None,
+        "unrealized_gain": _money(market_total - cost_basis_total)
+        if complete and basis_complete and included_count else None,
+        "stale": not fresh, "complete": complete,
+    }
+    if summary_only:
+        return JsonResponse({"summary": summary})
     return JsonResponse({
         "holdings": rows,
         "watchlist": [{"id": e.pk, "symbol": e.symbol, "name": e.name, "quote": quotes.get(e.symbol)} for e in watchlist],
         "owned_symbols": owned,
         "headlines": headlines, "errors": list(dict.fromkeys(errors)), "configured": configured,
         "checked_at": timezone.now().isoformat(), "refresh_seconds": 60 if errors else 300,
-        "summary": {"count": len(rows), "market_value": _money(market_total) if complete and (included_count or not rows) else None,
-                    "day_change": _money(day_total) if display_day else None,
-                    "day_change_percent": _money(day_total / previous_value * 100) if display_day and previous_value > 0 else None,
-                    "cost_basis": _money(cost_basis_total) if basis_complete and included_count else None,
-                    "unrealized_gain": _money(market_total - cost_basis_total)
-                    if complete and basis_complete and included_count else None,
-                    "stale": not fresh, "complete": complete},
+        "summary": summary,
     })
+
 
 
 @login_required

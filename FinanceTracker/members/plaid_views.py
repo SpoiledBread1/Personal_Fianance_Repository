@@ -91,13 +91,17 @@ def link_page(request):
     attempt = request.session.get(SESSION_KEY, {})
     resuming = "oauth_state_id" in request.GET
     is_brokerage = (attempt.get("kind") == "brokerage") if resuming else request.GET.get("kind") == "brokerage"
+    onboarding = not is_brokerage and (
+        bool(attempt.get("onboarding")) if resuming else request.GET.get("onboarding") == "1"
+    )
     model_lookup = brokerage.connections_for(request.user) if is_brokerage else BankConnection.objects.filter(user=request.user)
     connection_id = request.GET.get("connection", "")
     connection = get_object_or_404(model_lookup, pk=connection_id) if connection_id.isascii() and connection_id.isdigit() and len(connection_id) <= 18 else None
+    onboarding = onboarding and connection is None
     return render(request, "members/bank_link.html", {
         "page_title": "Connect a brokerage" if is_brokerage else "Link a bank",
         "page_subtitle": "Import your investment positions into Sable." if is_brokerage else "Bring your balances and transactions into Sable.",
-        "is_brokerage": is_brokerage,
+        "is_brokerage": is_brokerage, "onboarding": onboarding,
         "current_month": timezone.localdate().strftime("%B %Y"),
         "bank_ready": api.configured(), "bank_sandbox": getattr(settings, "PLAID_ENV", "sandbox") == "sandbox",
         "connection": connection,
@@ -152,6 +156,7 @@ def link_token(request):
             "link_token": result["link_token"], "user": request.user.pk,
             "connection": connection.pk if connection else None,
             "kind": "brokerage" if is_brokerage else "bank",
+            "onboarding": not is_brokerage and not connection and body.get("onboarding") is True,
             "environment": api.environment(), "expires": (timezone.now() + timedelta(minutes=30)).timestamp(),
         }
         return JsonResponse({"link_token": result["link_token"]})
@@ -223,7 +228,8 @@ def exchange(request):
         except api.BankError as error:
             prefix = "" if error.code == "DUPLICATE_BANK" else "Your connection is saved. "
             messages.warning(request, prefix + _message(error))
-        return JsonResponse({"redirect": reverse("finance:balances")})
+        destination = "finance:dashboard" if attempt.get("onboarding") else "finance:balances"
+        return JsonResponse({"redirect": reverse(destination)})
     except (ValueError, TypeError, KeyError):
         return JsonResponse({"error": "Invalid bank request."}, status=400)
     except api.BankError as error:

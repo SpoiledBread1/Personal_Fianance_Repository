@@ -2,6 +2,7 @@ from django.contrib.auth import login
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.template import loader
+from django.urls import reverse
 
 from .forms import SignupForm
 
@@ -18,5 +19,5 @@ def signup(request):
     if request.method == "POST" and form.is_valid():
         user = form.save()
         login(request, user)
-        return redirect("finance:dashboard")
+        return redirect(reverse("finance:bank-link") + "?onboarding=1")
     return render(request, "members/signup.html", {"form": form})

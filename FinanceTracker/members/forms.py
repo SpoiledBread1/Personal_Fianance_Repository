@@ -102,17 +102,6 @@ class SignupForm(forms.Form):
             }
         ),
     )
-    bank_name = forms.CharField(
-        max_length=100,
-        label="Bank",
-        widget=forms.TextInput(
-            attrs={
-                "autocomplete": "organization",
-                "placeholder": "Enter your bank",
-            }
-        ),
-    )
-
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
         user_model = get_user_model()
@@ -144,9 +133,7 @@ class SignupForm(forms.Form):
             first_name=self.cleaned_data["first_name"],
             password=self.cleaned_data["password1"],
         )
-        MemberProfile.objects.create(
-            user=user, bank_name=self.cleaned_data["bank_name"].strip()
-        )
+        MemberProfile.objects.create(user=user, bank_name="")
         return user
 
 
@@ -421,12 +408,13 @@ class BudgetForm(forms.Form):
         if not self.is_bound:
             self.initial["currency"] = "USD" if "USD" in currencies else sorted(currencies)[0]
 
-    def clean_currency(self):
-        return self.cleaned_data["currency"] or "USD"
         self.fields["category_name"].choices = [
             ("", "Select a category"),
             *category_choices(),
         ]
+
+    def clean_currency(self):
+        return self.cleaned_data["currency"] or "USD"
 
     def clean(self):
         cleaned_data = super().clean()

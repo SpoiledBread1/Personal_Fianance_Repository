@@ -1,29 +1,67 @@
 {% extends 'members/section_base.html' %}
 {% load static %}
-{% block title %}Balances · Sable{% endblock %}
-{% block section_actions %}<div class="bank-actions"><a class="button button-outline" href="{% url 'finance:bank-link' %}">Link bank</a><a class="button button-gold" href="{% url 'finance:dashboard' %}?dialog=account-dialog">+ Add account</a></div>{% endblock %}
+{% block title %}Accounts · Sable{% endblock %}
+{% block section_actions %}<a class="button button-gold" href="{% url 'finance:bank-link' %}">Connect a bank</a>{% endblock %}
 {% block section_content %}
 <link rel="stylesheet" href="{% static 'members/bank-link.css' %}">
+<section class="balance-overview-grid" aria-label="Account totals by currency">
+    {% for total in currency_totals %}<article class="panel balance-total-card"><span class="balance-total-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg></span><span class="eyebrow">Account balances · {{ total.currency }}</span><strong>{{ total.currency }} {{ total.total|floatformat:2 }}</strong></article>{% empty %}
+    <article class="panel empty-panel"><h2>No accounts yet</h2><p>Connect a bank to see its balances and activity here.</p></article>
+    {% endfor %}
+</section>
+{% if accounts %}
+<section class="panel account-list-panel" aria-labelledby="account-list-title">
+    <div class="panel-heading"><div><h2 id="account-list-title">Your accounts</h2><p class="small-label">{{ accounts|length }} account{{ accounts|length|pluralize }} · grouped by currency</p></div></div>
+    <div class="account-list">
+        {% for account in accounts %}
+        <article class="account-detail-row">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg></span>
+            <div class="account-detail-copy"><strong>{{ account.account_name }}</strong><span>{{ account.account_type.type_name }}{% if account.is_bank_linked %} · {% if account.bank_connection.active %}Connected{% else %}Disconnected{% endif %}{% if account.bank_mask %} · ••{{ account.bank_mask }}{% endif %}{% endif %} · {{ account.transaction_count }} transaction{{ account.transaction_count|pluralize }}</span></div>
+            <strong class="account-detail-balance">{{ account.currency }} {{ account.current_balance|floatformat:2 }}</strong>
+            <span class="account-last-activity">{% if account.is_bank_linked and account.bank_balance_updated_at %}Balance as of {{ account.bank_balance_updated_at|date:'M j, g:i A' }}{% elif account.last_transaction %}Last activity {{ account.last_transaction|date:'M j, Y' }}{% else %}No transactions yet{% endif %}</span>
+            <div class="account-row-action">
+                {% if account.bank_connection.active %}
+                <a class="text-button" href="#bank-connection-{{ account.bank_connection_id }}">Manage connection</a>
+                {% else %}
+                <a class="text-button" href="{% url 'finance:account-remove' account.pk %}" aria-label="Remove {{ account.account_name }}">Remove</a>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
 <section class="panel bank-connections" aria-labelledby="bank-connections-title">
     <h2 id="bank-connections-title">Bank connections</h2>
     {% for connection in bank_connections %}
-    <article class="bank-connection">
+    <article class="bank-connection" id="bank-connection-{{ connection.pk }}">
         <strong>{{ connection.institution_name }}</strong> <span class="bank-note">{{ connection.environment|title }} · {% if connection.active %}Connected{% else %}Disconnected{% endif %}</span>
-        <p class="bank-note">{% if connection.last_synced_at %}Last successful sync {{ connection.last_synced_at|date:'M j, Y, g:i A T' }}{% else %}Initial history may still be preparing. Try Sync again shortly.{% endif %}</p>
+        <p class="bank-note">{% if connection.last_synced_at %}Last successful sync {{ connection.last_synced_at|date:'M j, Y, g:i A T' }}{% elif connection.active %}Initial history may still be preparing. Try Sync again shortly.{% endif %}</p>
         {% if connection.last_error %}<p>Last sync did not finish. Try again, or reconnect if your bank needs authorization.</p>{% endif %}
         {% if connection.active %}<div class="bank-actions">
             <form method="post" action="{% url 'finance:bank-sync' connection.pk %}">{% csrf_token %}<button class="button button-gold" type="submit">Sync</button></form>
+            <details class="workspace-options"><summary>Connection options</summary><div class="bank-actions">
             <form method="post" action="{% url 'finance:bank-sync' connection.pk %}">{% csrf_token %}<input type="hidden" name="refresh" value="yes"><button class="button button-outline" type="submit">Request new bank data</button></form>
             <a class="text-button" href="{% url 'finance:bank-link' %}?connection={{ connection.pk }}">Reconnect</a>
             <a class="text-button" href="{% url 'finance:bank-disconnect' connection.pk %}">Disconnect</a>
+            </div></details>
         </div>{% endif %}
     </article>
     {% empty %}<p>Link a checking, savings or credit-card account to import balances and transactions.</p>{% endfor %}
     <p class="bank-note">Sync checks Plaid’s available data. Request new bank data asks Plaid to update it; processing may take time. Only posted transactions enter your ledger. Transfers are excluded from spending totals.</p>
     <p class="bank-note">Credit-card debt is negative in net-worth totals. Do not add the same bank both manually and through Plaid. Disconnected accounts retain their last balances.</p>
 </section>
+<details class="panel workspace-options account-options">
+    <summary>Other ways to add data</summary>
+    <div class="overview-controls">
+        <a class="button button-outline" href="{% url 'finance:dashboard' %}?dialog=account-dialog">Add a manual account</a>
+        <a class="text-button" href="{% url 'finance:statement-import' %}">Import a CSV statement</a>
+    </div>
+</details>
+<details class="panel workspace-options account-options">
+    <summary>Net worth history</summary>
 <section class="panel snapshot-card">
-    <div><p class="eyebrow gold">Net worth history</p><h2>Save a snapshot</h2><p>Capture balances now. Investment values use available US stock quotes; currencies are never combined or converted.</p></div>
+    <div><p class="eyebrow gold">Net worth history</p><h2>Save a snapshot</h2><p>Capture account balances and quoted manual holdings. Linked brokerage positions are shown separately in Investments.</p></div>
     <form method="post">{% csrf_token %}<button class="button button-outline" type="submit">Capture today’s snapshot</button></form>
 </section>
 {% if snapshot_history %}
@@ -40,24 +78,5 @@
 {% else %}
 <section class="panel empty-panel"><h2>No history yet</h2><p>Capture a snapshot to start tracking balances over time.</p></section>
 {% endif %}
-<section class="balance-overview-grid" aria-label="Account totals by currency">
-    {% for total in currency_totals %}<article class="panel balance-total-card"><span class="balance-total-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg></span><span class="eyebrow">Total in {{ total.currency }}</span><strong>{{ total.currency }} {{ total.total|floatformat:2 }}</strong></article>{% empty %}
-    <article class="panel empty-panel"><h2>No accounts yet</h2><p>Add an account to see a clear view of its balance and activity.</p><a class="button button-gold" href="{% url 'finance:dashboard' %}?dialog=account-dialog">Add your first account</a></article>
-    {% endfor %}
-</section>
-{% if accounts %}
-<section class="panel account-list-panel" aria-labelledby="account-list-title">
-    <div class="panel-heading"><div><h2 id="account-list-title">Your accounts</h2><p class="small-label">{{ accounts|length }} account{{ accounts|length|pluralize }} · grouped by currency</p></div></div>
-    <div class="account-list">
-        {% for account in accounts %}
-        <article class="account-detail-row">
-            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#icon-card"/></svg></span>
-            <div class="account-detail-copy"><strong>{{ account.account_name }}</strong><span>{{ account.account_type.type_name }}{% if account.is_bank_linked %} · Bank-linked{% if account.bank_mask %} · ••{{ account.bank_mask }}{% endif %}{% endif %} · {{ account.transaction_count }} transaction{{ account.transaction_count|pluralize }}</span></div>
-            <strong class="account-detail-balance">{{ account.currency }} {{ account.current_balance|floatformat:2 }}</strong>
-            <span class="account-last-activity">{% if account.is_bank_linked and account.bank_balance_updated_at %}Balance as of {{ account.bank_balance_updated_at|date:'M j, g:i A' }}{% elif account.last_transaction %}Last activity {{ account.last_transaction|date:'M j, Y' }}{% else %}No transactions yet{% endif %}</span>
-        </article>
-        {% endfor %}
-    </div>
-</section>
-{% endif %}
+</details>
 {% endblock %}

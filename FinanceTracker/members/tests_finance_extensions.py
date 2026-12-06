@@ -225,12 +225,13 @@ class FinanceExtensionTests(TestCase):
         response = self.client.get(reverse("finance:dashboard"))
 
         spending = {
-            entry["currency"]: entry["total"]
-            for entry in response.context["monthly_spending_totals"]
+            entry["currency"]: entry["spent"]
+            for entry in response.context["monthly_totals"]
         }
+        budgets = self.client.get(reverse("finance:budgets"))
         remaining = {
-            entry["currency"]: entry["total"]
-            for entry in response.context["budget_remaining_totals"]
+            entry["currency"]: entry["limit"] - entry["spent"]
+            for entry in budgets.context["current_budget_totals"]
         }
         self.assertEqual(spending, {"EUR": Decimal("30.00"), "USD": Decimal("20.00")})
         self.assertEqual(remaining, {"EUR": Decimal("70.00"), "USD": Decimal("80.00")})

@@ -54,7 +54,8 @@ class TransactionCorrectionTests(TestCase):
         self.assertEqual(self.balance(self.a), Decimal("970"))
         page = self.client.get(self.home)
         self.assertEqual(page.context["monthly_spending"], Decimal("30"))
-        self.assertEqual(page.context["budgets"][0]["remaining"], Decimal("70"))
+        budgets_page = self.client.get(reverse("finance:budgets"))
+        self.assertEqual(budgets_page.context["budgets"][0]["remaining"], Decimal("70"))
         self.assertEqual(page.context["spending_chart"][0]["amount"], Decimal("30"))
         # Repeating the same save must not apply the change again.
         self.client.post(self.edit, self.payload())
@@ -134,12 +135,13 @@ class TransactionCorrectionTests(TestCase):
             Transaction.objects.create(account=self.a, amount=1, transaction_type="debit",
                                        transaction_date=self.date, description=f"Entry {i}")
         page = self.client.get(self.home)
-        self.assertEqual(page.context["transaction_page"].paginator.count, 8)
-        self.assertContains(page, "Older")
-        page2 = self.client.get(self.home, {"page": 2})
-        self.assertContains(page2, self.edit)
-        self.assertContains(page2, self.edit)
-        self.assertNotContains(page2, self.delete)
+        self.assertEqual(len(page.context["transactions"]), 5)
+        activity_url = reverse("finance:transactions")
+        self.assertContains(page, activity_url)
+        activity = self.client.get(activity_url)
+        self.assertEqual(activity.context["page_obj"].paginator.count, 8)
+        self.assertContains(activity, self.edit)
+        self.assertNotContains(activity, self.delete)
         self.assertContains(self.client.get(self.edit), self.delete)
 
     def test_labels_and_add_still_work(self):

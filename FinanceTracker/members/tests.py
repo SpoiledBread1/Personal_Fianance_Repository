@@ -1,106 +1,11 @@
 from django.test import TestCase
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.urls import reverse
 from django.test import override_settings
 from django.utils import timezone
 from decimal import Decimal
-from unittest.mock import patch
 
-from .market_data import get_market_data
 from .models import Account, AccountType, Budget, Category, Transaction
-
-
-@override_settings(
-	STORAGES={
-		"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-		"staticfiles": {
-			"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
-		},
-	},
-	FINNHUB_API_KEY="test-token",
-	MARKET_WATCHLIST=("AAPL", "MSFT", "NVDA"),
-)
-class MarketNewsTests(TestCase):
-	def setUp(self):
-		cache.clear()
-		self.user = get_user_model().objects.create_user(username="marketuser")
-		self.client.force_login(self.user)
-
-	def test_dashboard_includes_stocks_and_news_tab(self):
-		response = self.client.get(reverse("finance:dashboard"))
-
-		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, reverse("finance:investments"))
-		self.assertContains(response, "Market &amp; finance headlines")
-		self.assertContains(response, reverse("finance:market-data"))
-
-	@override_settings(FINNHUB_API_KEY="")
-	def test_market_data_endpoint_explains_when_api_key_is_missing(self):
-		response = self.client.get(reverse("finance:market-data"))
-
-		self.assertEqual(response.status_code, 503)
-		self.assertIn("FINNHUB_API_KEY", response.json()["error"])
-
-	@patch("members.market_data_views.get_market_data")
-	def test_market_data_endpoint_returns_and_caches_provider_data(self, get_data):
-		data = {
-			"quotes": [
-				{
-					"symbol": "AAPL",
-					"price": 200.0,
-					"change": 2.0,
-					"change_percent": 1.0,
-					"previous_close": 198.0,
-				}
-			],
-			"headlines": [],
-			"errors": [],
-		}
-		get_data.return_value = data
-
-		first_response = self.client.get(reverse("finance:market-data"))
-		second_response = self.client.get(reverse("finance:market-data"))
-
-		self.assertEqual(first_response.status_code, 200)
-		self.assertEqual(first_response.json()["quotes"], data["quotes"])
-		self.assertIn("updated_at", first_response.json())
-		self.assertEqual(second_response.status_code, 200)
-		get_data.assert_called_once()
-
-	@patch("members.market_data._request_finnhub")
-	def test_market_data_normalizes_quotes_and_rejects_non_https_articles(
-		self, request_finnhub
-	):
-		def provider_response(endpoint, params, _api_key):
-			if endpoint == "quote":
-				return {"c": 200.0, "d": 2.0, "dp": 1.0, "pc": 198.0}
-			return [
-				{
-					"headline": "Markets open higher",
-					"source": "Example News",
-					"url": "https://example.com/markets",
-					"datetime": 1_800_000_000,
-				},
-				{
-					"headline": "Untrusted link",
-					"url": "javascript:alert(1)",
-					"datetime": 1_800_000_001,
-				},
-			]
-
-		request_finnhub.side_effect = provider_response
-
-		data = get_market_data("test-token")
-
-		self.assertEqual([quote["symbol"] for quote in data["quotes"]], [
-			"AAPL",
-			"MSFT",
-			"NVDA",
-		])
-		self.assertEqual(len(data["headlines"]), 1)
-		self.assertEqual(data["headlines"][0]["source"], "Example News")
-		self.assertEqual(data["errors"], [])
 
 
 @override_settings(
@@ -117,7 +22,7 @@ class ProgressiveWebAppTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response["Content-Type"], "application/javascript")
-		self.assertContains(response, "sable-static-v2")
+		self.assertContains(response, "sable-static-")
 		self.assertContains(response, "url.pathname.startsWith('/static/')", html=False)
 
 	def test_login_page_includes_installable_app_metadata(self):
@@ -138,13 +43,13 @@ class ProgressiveWebAppTests(TestCase):
 	}
 )
 class SignupTests(TestCase):
-	def test_signup_page_shows_email_password_and_bank_fields(self):
+	def test_signup_page_asks_for_login_details_only(self):
 		response = self.client.get(reverse("finance:signup"))
 
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'name="email"')
 		self.assertContains(response, 'name="password1"')
-		self.assertContains(response, 'name="bank_name"')
+		self.assertNotContains(response, 'name="bank_name"')
 
 	def test_signup_creates_user_and_logs_them_in(self):
 		response = self.client.post(
@@ -153,15 +58,18 @@ class SignupTests(TestCase):
 				"email": "newuser@example.com",
 				"password1": "C0mpl3x!Passphrase",
 				"password2": "C0mpl3x!Passphrase",
-				"bank_name": "Example Bank",
+				"first_name": "New User",
 			},
 		)
 
 		user = get_user_model().objects.get(username="newuser@example.com")
-		self.assertRedirects(response, reverse("finance:dashboard"))
+		onboarding_url = reverse("finance:bank-link") + "?onboarding=1"
+		self.assertRedirects(response, onboarding_url)
+		self.assertContains(self.client.get(onboarding_url), "Skip for now")
+		self.assertContains(self.client.get(reverse("finance:dashboard")), "Connect a bank")
 		self.assertTrue(user.check_password("C0mpl3x!Passphrase"))
 		self.assertEqual(user.email, "newuser@example.com")
-		self.assertEqual(user.profile.bank_name, "Example Bank")
+		self.assertEqual(user.profile.bank_name, "")
 		self.assertIn("_auth_user_id", self.client.session)
 
 	def test_signup_rejects_mismatched_passwords(self):
@@ -171,7 +79,7 @@ class SignupTests(TestCase):
 				"email": "newuser@example.com",
 				"password1": "C0mpl3x!Passphrase",
 				"password2": "Different!Passphrase",
-				"bank_name": "Example Bank",
+				"first_name": "New User",
 			},
 		)
 

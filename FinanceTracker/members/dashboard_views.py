@@ -2,12 +2,12 @@ import re
 import calendar
 from datetime import timedelta
 from decimal import Decimal
-from math import cos, radians, sin
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db import transaction
-from django.db.models import Case, Count, DecimalField, F, Max, Q, Sum, When
+from django.db import OperationalError, transaction
+from django.db.models import Count, Exists, F, Max, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -15,7 +15,7 @@ from django.views.decorators.http import require_http_methods
 from django.core.paginator import Paginator
 
 from .forms import AccountForm, BudgetForm, TransactionForm
-from .brokerage import connections_for
+from .brokerage import connections_for, positions_for
 from .models import (
     Account,
     BankConnection,
@@ -28,32 +28,6 @@ from .models import (
 )
 from .notifications import budget_groups, update_budget_email_alerts
 from .market_data import MarketDataError, load_market_content
-
-
-SPENDING_CHART_COLORS = (
-    "#d8bd82",
-    "#9fbf9b",
-    "#91b7c1",
-    "#c69c8a",
-    "#a99bc9",
-    "#d28b9a",
-    "#aeb7bd",
-)
-
-
-def _pie_slice_path(start_angle, end_angle, full_circle=False):
-    if full_circle:
-        return "M 100 10 A 90 90 0 1 1 100 190 A 90 90 0 1 1 100 10 Z"
-
-    start_x = 100 + 90 * cos(radians(start_angle))
-    start_y = 100 + 90 * sin(radians(start_angle))
-    end_x = 100 + 90 * cos(radians(end_angle))
-    end_y = 100 + 90 * sin(radians(end_angle))
-    large_arc = 1 if end_angle - start_angle > 180 else 0
-    return (
-        f"M 100 100 L {start_x:.3f} {start_y:.3f} "
-        f"A 90 90 0 {large_arc} 1 {end_x:.3f} {end_y:.3f} Z"
-    )
 
 
 @login_required
@@ -112,194 +86,70 @@ def dashboard(request):
             open_dialog = "budget-dialog"
 
     today = timezone.localdate()
-    month_start = today.replace(day=1)
-    user_accounts = Account.objects.filter(user=request.user)
-    user_transactions = Transaction.objects.filter(account__user=request.user)
-
-    transactions = user_transactions.select_related(
-        "category", "payee", "account"
-    ).order_by("-transaction_date", "-created_at", "-pk")
-    transaction_page = Paginator(transactions, 6).get_page(request.GET.get("page"))
-    transactions = transaction_page.object_list
-    budgets = []
-    for budget in Budget.objects.filter(
-        user=request.user, period_start__lte=today, period_end__gte=today
-    ).select_related("category"):
-        spent = user_transactions.filter(
-            category=budget.category,
-            account__currency=budget.currency,
-            transaction_type=Transaction.TransactionType.DEBIT,
-            transaction_date__range=(budget.period_start, budget.period_end),
-        ).filter(is_transfer=False).aggregate(total=Sum("amount"))["total"] or 0
-        percent = min(round((spent / budget.amount) * 100), 100) if budget.amount else 0
-        budgets.append(
-            {
-                "name": budget.category.category_name,
-                "currency": budget.currency,
-                "spent": spent,
-                "limit": budget.amount,
-                "percent": percent,
-                "remaining": max(budget.amount - spent, 0),
-            }
-        )
-
-    monthly_rows = list(
-        user_transactions.filter(
-            is_transfer=False,
-            transaction_type=Transaction.TransactionType.DEBIT,
-            transaction_date__gte=month_start,
-            transaction_date__lte=today,
-        )
-        .values("account__currency", "category__category_name")
-        .annotate(total=Sum("amount"))
-        .order_by("account__currency", "-total")
-    )
-    monthly_spending_totals = {}
-    spending_charts = []
-    previous_month_start = (month_start - timedelta(days=1)).replace(day=1)
-    month_totals = {}
-    previous_month_end = previous_month_start.replace(
-        day=min(
-            today.day,
-            calendar.monthrange(previous_month_start.year, previous_month_start.month)[1],
-        )
-    )
-    for period, start_date, end_date in (
-        ("previous", previous_month_start, previous_month_end),
-        ("current", month_start, today),
-    ):
-        for row in (
-            user_transactions.filter(
-                is_transfer=False,
-                transaction_date__gte=start_date,
-                transaction_date__lte=end_date,
-            )
-            .values("account__currency", "transaction_type")
-            .annotate(total=Sum("amount"))
-        ):
-            currency = row["account__currency"]
-            totals = month_totals.setdefault(
-                currency,
-                {
-                    "currency": currency,
-                    "current_spending": 0,
-                    "previous_spending": 0,
-                    "current_income": 0,
-                    "previous_income": 0,
-                    "has_prior_spending": False,
-                },
-            )
-            label = "spending" if row["transaction_type"] == "debit" else "income"
-            totals[f"{period}_{label}"] = row["total"]
-            if period == "previous" and label == "spending":
-                totals["has_prior_spending"] = row["total"] != 0
-    for currency in sorted({row["account__currency"] for row in monthly_rows}):
-        category_spending = [
-            row for row in monthly_rows if row["account__currency"] == currency
-        ]
-        monthly_total = sum((item["total"] for item in category_spending), 0)
-        monthly_spending_totals[currency] = monthly_total
-        chart_segments = []
-        start_angle = -90
-        for index, item in enumerate(category_spending):
-            share = float(item["total"] / monthly_total) if monthly_total else 0
-            end_angle = start_angle + share * 360
-            chart_segments.append(
-                {
-                    "name": item["category__category_name"] or "Uncategorized",
-                    "amount": item["total"],
-                    "percent": round(share * 100),
-                    "color": SPENDING_CHART_COLORS[index % len(SPENDING_CHART_COLORS)],
-                    "path": _pie_slice_path(
-                        start_angle,
-                        end_angle,
-                        full_circle=len(category_spending) == 1,
-                    ),
-                }
-            )
-            start_angle = end_angle
-        spending_charts.append(
-            {"currency": currency, "total": monthly_total, "segments": chart_segments}
-        )
-    month_comparison = []
-    for currency, totals in sorted(month_totals.items()):
-        previous = totals["previous_spending"]
-        current = totals["current_spending"]
-        change_percent = (
-            round(float((current - previous) / previous) * 100, 1)
-            if previous
-            else None
-        )
-        month_comparison.append(
-            {
-                **totals,
-                "spending_change_percent": change_percent,
-                "current_net_flow": (
-                    totals["current_income"] - totals["current_spending"]
-                ),
-                "previous_net_flow": (
-                    totals["previous_income"] - totals["previous_spending"]
-                ),
-            }
-        )
-    budget_remaining_totals = {}
-    for budget in budgets:
-        budget_remaining_totals[budget["currency"]] = (
-            budget_remaining_totals.get(budget["currency"], 0) + budget["remaining"]
-        )
-    credit_card_balances = list(user_accounts.filter(
-        Q(account_type__type_name__icontains="credit")
-        | Q(account_type__type_name__icontains="card")
-    ).values("currency").annotate(total=Sum(Case(
-        When(bank_account_id__isnull=False, then=-F("current_balance")),
-        default=F("current_balance"), output_field=DecimalField(),
-    ))).order_by("currency"))
-    cash_totals = list(
-        user_accounts.values("currency")
-        .annotate(total=Sum("current_balance"))
-        .order_by("currency")
+    current_start = today.replace(day=1)
+    month = request.GET.get("month", "")
+    selected = parse_date(month + "-01") if re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month) and not month.startswith("0000-") else None
+    month_start = selected if selected and selected <= current_start else current_start
+    month_end = today if month_start == current_start else month_start.replace(
+        day=calendar.monthrange(month_start.year, month_start.month)[1]
     )
 
+    accounts = Account.objects.filter(user=request.user)
+    entries = Transaction.objects.filter(account__user=request.user, transaction_date__lte=today)
+    monthly = entries.filter(is_transfer=False, transaction_date__range=(month_start, month_end))
+    cash_totals = list(accounts.filter(
+        Q(account_type__type_name__iexact="checking")
+        | Q(account_type__type_name__iexact="savings")
+        | Q(account_type__type_name__iexact="cash")
+    ).values("currency").annotate(total=Sum("current_balance")).order_by("currency"))
+
+    monthly_totals = {}
+    for row in monthly.values("account__currency", "transaction_type").annotate(total=Sum("amount")):
+        currency = row["account__currency"]
+        group = monthly_totals.setdefault(currency, {"currency": currency, "spent": 0, "income": 0})
+        key = "spent" if row["transaction_type"] == Transaction.TransactionType.DEBIT else "income"
+        group[key] = row["total"]
+
+    spending_groups = {}
+    for row in monthly.filter(transaction_type=Transaction.TransactionType.DEBIT).values(
+        "account__currency", "category__category_name"
+    ).annotate(total=Sum("amount")).order_by("account__currency", "-total", "category__category_name"):
+        currency = row["account__currency"]
+        segments = spending_groups.setdefault(currency, [])
+        if len(segments) < 5:
+            total = monthly_totals[currency]["spent"]
+            segments.append({
+                "name": row["category__category_name"] or "Uncategorized",
+                "amount": row["total"],
+                "percent": round(row["total"] * 100 / total) if total else 0,
+            })
+
+    connection_exists = BankConnection.objects.filter(
+        user=request.user, active=True, environment=getattr(settings, "PLAID_ENV", "sandbox")
+    ).exists()
     context = {
-        "holdings": Holding.objects.filter(user=request.user),
-        "holding_preview": Holding.objects.filter(user=request.user).order_by("symbol")[:4],
-        "watchlist_entries": WatchlistEntry.objects.filter(user=request.user),
-        "accounts": user_accounts.select_related("account_type"),
+        "holding_count": Holding.objects.filter(user=request.user).count() + positions_for(request.user).count(),
+        "has_bank_connection": connection_exists,
+        "accounts": accounts,
         "cash_totals": cash_totals,
-        "available_cash_by_currency": cash_totals,
-        "transactions": transactions,
-        "transaction_page": transaction_page,
-        "budgets": budgets,
-        "monthly_spending_totals": [
-            {"currency": currency, "total": total}
-            for currency, total in monthly_spending_totals.items()
+        "available_cash": next((row["total"] for row in cash_totals if row["currency"] == "USD"), 0),
+        "transactions": entries.select_related("category", "payee", "account").order_by(
+            "-transaction_date", "-created_at", "-pk"
+        )[:5],
+        "monthly_totals": sorted(monthly_totals.values(), key=lambda row: row["currency"]),
+        "monthly_spending": monthly_totals.get("USD", {}).get("spent", 0),
+        "spending_chart": spending_groups.get("USD", []),
+        "spending_charts": [
+            {"currency": currency, "segments": segments}
+            for currency, segments in spending_groups.items()
         ],
-        "budget_remaining_totals": [
-            {"currency": currency, "total": total}
-            for currency, total in budget_remaining_totals.items()
-        ],
-        "credit_card_balances": credit_card_balances,
-        "upcoming_recurring": RecurringTransaction.objects.filter(
-            user=request.user,
-            active=True,
+        "next_bill": RecurringTransaction.objects.filter(
+            user=request.user, active=True, transaction_type=Transaction.TransactionType.DEBIT,
             next_date__lte=today + timedelta(days=31),
-        ).select_related("account")[:5],
-        "available_cash": user_accounts.filter(currency="USD").aggregate(
-            total=Sum("current_balance")
-        )["total"] or 0,
-        "monthly_spending": monthly_spending_totals.get("USD", 0),
-        "spending_chart": next(
-            (chart["segments"] for chart in spending_charts if chart["currency"] == "USD"),
-            [],
-        ),
-        "spending_charts": spending_charts,
-        "month_comparison": month_comparison,
-        "budget_remaining": budget_remaining_totals.get("USD", 0),
-        "credit_card_balance": next(
-            (row["total"] for row in credit_card_balances if row["currency"] == "USD"),
-            0,
-        ),
-        "current_month": today.strftime("%B %Y"),
+        ).select_related("account").order_by("next_date", "pk").first(),
+        "current_month": month_start.strftime("%B %Y"),
+        "selected_month": month_start.isoformat()[:7],
+        "latest_month": current_start.isoformat()[:7],
         "transaction_form": transaction_form,
         "account_form": account_form,
         "budget_form": budget_form,
@@ -410,7 +260,7 @@ def transactions(request):
         request,
         "members/transactions.html",
         {
-            "page_title": "Transactions",
+            "page_title": "Activity",
             "page_subtitle": "A complete, searchable history of money in and out.",
             "current_month": timezone.localdate().strftime("%B %Y"),
             "page_obj": page_obj,
@@ -574,7 +424,7 @@ def balances(request):
         return redirect("finance:balances")
 
     accounts = Account.objects.filter(user=request.user).select_related(
-        "account_type"
+        "account_type", "bank_connection"
     ).annotate(
         transaction_count=Count("transactions"),
         last_transaction=Max("transactions__transaction_date"),
@@ -615,7 +465,7 @@ def balances(request):
         "members/balances.html",
         {
             "bank_connections": BankConnection.objects.filter(user=request.user).order_by("created_at"),
-            "page_title": "Balances",
+            "page_title": "Accounts",
             "page_subtitle": "Your accounts, grouped by currency and activity.",
             "current_month": today.strftime("%B %Y"),
             "accounts": accounts,
@@ -623,6 +473,60 @@ def balances(request):
             "snapshot_history": snapshot_history,
         },
     )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def account_remove(request, pk):
+    account = get_object_or_404(
+        Account.objects.select_related("bank_connection"), pk=pk, user=request.user,
+    )
+    if account.bank_connection and account.bank_connection.active:
+        messages.info(request, "Disconnect this bank before removing one of its accounts from Sable.")
+        return redirect("finance:balances")
+
+    if request.method == "POST":
+        try:
+            with transaction.atomic():
+                # Other workflows may hold a transaction or reminder lock
+                # while waiting for the account. Back out instead of deadlocking.
+                bank = BankConnection.objects.select_for_update(nowait=True).filter(
+                    pk=account.bank_connection_id, user=request.user,
+                ).first() if account.bank_connection_id else None
+                if bank and bank.active:
+                    messages.info(request, "Disconnect this bank before removing one of its accounts from Sable.")
+                    return redirect("finance:balances")
+                account = get_object_or_404(Account.objects.select_for_update(nowait=True), pk=pk, user=request.user)
+                list(account.transactions.select_for_update(nowait=True).values_list("pk", flat=True))
+                list(account.recurring_transactions.select_for_update(nowait=True).values_list("pk", flat=True))
+                affected_debits = account.transactions.filter(
+                    transaction_type=Transaction.TransactionType.DEBIT,
+                    is_transfer=False,
+                    category_id=OuterRef("category_id"),
+                    transaction_date__range=(OuterRef("period_start"), OuterRef("period_end")),
+                )
+                affected_budgets = list(Budget.objects.filter(
+                    Exists(affected_debits), user=request.user, currency=account.currency, alert_sent=True,
+                ).values_list("category_id", "period_start"))
+                account.delete()
+                if bank and not bank.accounts.exists():
+                    bank.delete()
+                if affected_budgets:
+                    update_budget_email_alerts(request.user, affected_budgets, allow_send=False)
+        except OperationalError as error:
+            if getattr(error.__cause__, "sqlstate", None) not in {"55P03", "40P01"}:
+                raise
+            messages.warning(request, "This account is being updated. Nothing was removed; try again shortly.")
+            return redirect("finance:balances")
+        messages.success(request, "Account removed from Sable.")
+        return redirect("finance:balances")
+
+    return render(request, "members/account_remove.html", {
+        "page_title": "Remove account",
+        "account_to_remove": account,
+        "transaction_count": account.transactions.count(),
+        "reminder_count": account.recurring_transactions.count(),
+    })
 
 
 @login_required

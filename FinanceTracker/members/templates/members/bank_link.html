@@ -3,12 +3,16 @@
 {% block title %}{{ page_title }} · Sable{% endblock %}
 {% block section_content %}
 <link rel="stylesheet" href="{% static 'members/bank-link.css' %}">
-<section class="panel bank-intro" id="bank-link-app" data-token-url="{% url 'finance:bank-token' %}" data-exchange-url="{% url 'finance:bank-exchange' %}" data-kind="{% if is_brokerage %}brokerage{% else %}bank{% endif %}" data-connection="{{ connection.pk|default:'' }}">
+<section class="panel bank-intro" id="bank-link-app" data-token-url="{% url 'finance:bank-token' %}" data-exchange-url="{% url 'finance:bank-exchange' %}" data-kind="{% if is_brokerage %}brokerage{% else %}bank{% endif %}" data-onboarding="{% if onboarding %}1{% else %}0{% endif %}" data-connection="{{ connection.pk|default:'' }}">
     <p class="eyebrow gold">{% if bank_sandbox %}Sandbox · simulated accounts{% else %}Bank connection{% endif %}</p>
     {% if is_brokerage %}
     <h2>{% if connection %}Reconnect {{ connection.institution_name|default:"your brokerage" }}{% else %}Bring in your holdings{% endif %}</h2>
     <p>Connect a brokerage through Plaid to import your positions. Sable can read your holdings, but cannot place trades or move money.</p>
     {% if bank_sandbox %}<p>Use a Sandbox test user with investment holdings, such as one created from the John Smith Cash template. Do not use real credentials here.</p>{% endif %}
+    {% elif onboarding %}
+    <h2>Connect your first bank</h2>
+    <p>Bring your balances and recent transactions into Sable with Plaid. You can also skip this step and connect later from Accounts.</p>
+    {% if bank_sandbox %}<p>For Sandbox testing, use <strong>user_good</strong> / <strong>pass_good</strong>. Do not use real bank credentials here.</p>{% endif %}
     {% else %}
     <h2>{% if connection %}Reconnect {{ connection.institution_name }}{% else %}Your accounts, together.{% endif %}</h2>
     <p>Choose checking, savings or credit-card accounts through Plaid. Sable imports their balances and posted transactions. No payments are made.</p>
@@ -22,8 +26,10 @@
         <button type="button" class="button button-gold" id="bank-link-start" {% if not bank_ready %}disabled{% endif %}>{% if connection %}Reconnect{% else %}Continue to Plaid{% endif %}</button>
         {% if is_brokerage %}
         <a class="button button-outline" href="{% url 'finance:investments' %}">Back to investments</a>
+        {% elif onboarding %}
+        <a class="button button-outline" href="{% url 'finance:dashboard' %}">Skip for now</a>
         {% else %}
-        <a class="button button-outline" href="{% url 'finance:balances' %}">Back to balances</a>
+        <a class="button button-outline" href="{% url 'finance:balances' %}">Back to accounts</a>
         {% endif %}
     </div>
     <noscript><p>Bank linking requires JavaScript. Your existing manual accounts remain available.</p></noscript>
@@ -31,5 +37,5 @@
 {% endblock %}
 {% block layout_scripts %}
 <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js" defer></script>
-<script src="{% static 'members/bank-link.js' %}?v=2" defer></script>
+<script src="{% static 'members/bank-link.js' %}?v=3" defer></script>
 {% endblock %}

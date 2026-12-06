@@ -89,9 +89,9 @@ class FinancePageTests(TestCase):
 
     def test_sidebar_destinations_render_their_own_pages(self):
         for route_name, heading in (
-            ("transactions", "Transactions"),
+            ("transactions", "Activity"),
             ("budgets", "Budgets"),
-            ("balances", "Balances"),
+            ("balances", "Accounts"),
             ("investments", "Investments"),
         ):
             with self.subTest(route_name=route_name):
